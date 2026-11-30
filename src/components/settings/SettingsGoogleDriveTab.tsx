@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import Swal from 'sweetalert2';
 import { vehicleService } from '@/services/vehicleService';
 import {
   driveBridgeService,
@@ -8,8 +7,8 @@ import {
   isValidGasExecUrl,
 } from '@/services/driveBridgeService';
 import { QUERY_KEYS } from '@/lib/queryClient';
-import { escapeHtml } from '@/lib/htmlUtils';
 import { useUiStore } from '@/stores/useUiStore';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import type { AppSettingRow } from '@/types/vehicle.types';
 
 type VerifyState = {
@@ -217,24 +216,23 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
       newVal: (draft[item.key] ?? '').trim(),
     }));
 
-    const summaryHtml = changes
-      .map(
-        (c) =>
-          `<li style="margin-bottom:6px;text-align:left;"><strong>${escapeHtml(c.label)}</strong><br/><span style="color:#64748b;">เดิม:</span> ${escapeHtml(c.oldVal) || '(ว่าง)'}<br/><span style="color:#00744B;">ใหม่:</span> ${escapeHtml(c.newVal) || '(ว่าง)'}</li>`
-      )
-      .join('');
-
-    const confirm = await Swal.fire({
-      icon: 'question',
-      title: 'ยืนยันการบันทึกตั้งค่า Google Drive Bridge?',
-      html: `<ul style="padding-left:18px;font-size:13px;max-height:45vh;overflow:auto;">${summaryHtml}</ul>`,
-      showCancelButton: true,
-      confirmButtonText: 'ยืนยันบันทึก',
-      cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#00744B',
-      reverseButtons: true,
+    const confirmed = await confirmDialog({
+      variant: 'emerald',
+      icon: 'fa-brands fa-google-drive',
+      title: 'ยืนยันการบันทึกตั้งค่า Google Drive Bridge',
+      subtitle: `ตรวจสอบรายการที่เปลี่ยนแปลงทั้งหมด ${changes.length} รายการ`,
+      confirmText: 'ยืนยันบันทึก',
+      cancelText: 'ยกเลิก',
+      maxWidth: 'lg',
+      changes: changes.map((c) => ({
+        label: c.label,
+        keyName: c.key,
+        oldValue: c.oldVal,
+        newValue: c.newVal,
+        monospace: true,
+      })),
     });
-    if (!confirm.isConfirmed) return;
+    if (!confirmed) return;
 
     setSaving(true);
     try {

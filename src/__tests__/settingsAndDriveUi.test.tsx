@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createRoot, type Root } from 'react-dom/client';
 import { act } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import Swal from 'sweetalert2';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -12,6 +11,7 @@ import { isValidVehicleTypeCode, vehicleService } from '@/services/vehicleServic
 import { driveBridgeService } from '@/services/driveBridgeService';
 import { portalDirectoryService } from '@/services/portalDirectoryService';
 import { useUiStore } from '@/stores/useUiStore';
+import { useConfirmStore } from '@/stores/useConfirmStore';
 import type { AppSettingRow, VehicleTypeRow } from '@/types/vehicle.types';
 
 async function flushPromises(): Promise<void> {
@@ -103,7 +103,7 @@ describe('v2.1 Settings Page Hardening (All 5 Tabs) & Vehicle Type Code Validati
       },
     ]);
     vi.spyOn(portalDirectoryService, 'listPositionNames').mockResolvedValue(['พนักงานขับรถยนต์', 'นายท้ายเรือ']);
-    vi.spyOn(Swal, 'fire').mockResolvedValue({ isConfirmed: true } as Awaited<ReturnType<typeof Swal.fire>>);
+    vi.spyOn(useConfirmStore.getState(), 'openConfirm').mockResolvedValue(true);
   });
 
   afterEach(() => {

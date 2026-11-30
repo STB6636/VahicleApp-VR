@@ -5,6 +5,7 @@ import { ThemeProvider } from '@/contexts/ThemeContext';
 import { queryClient } from '@/lib/queryClient';
 import { getAppRouterConfig } from '@/lib/routerMode';
 import { ToastContainer } from '@/components/common/ToastContainer';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { PortalOnlyGuard } from '@/components/auth/PortalOnlyGuard';
 import { VehicleShell } from '@/components/layout/VehicleShell';
 import { SsoCallbackPage } from '@/pages/SsoCallbackPage';
@@ -74,6 +75,7 @@ export function App() {
             />
           </Routes>
           <ToastContainer />
+          <ConfirmDialog />
         </DynamicRouter>
       </QueryClientProvider>
     </ThemeProvider>

@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import Swal from 'sweetalert2';
 import { vehicleService } from '@/services/vehicleService';
 import { MAX_DRIVE_BRIDGE_FILE_MB } from '@/services/driveBridgeService';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { formatThaiDateTime } from '@/lib/thaiDate';
-import { escapeHtml } from '@/lib/htmlUtils';
 import { useOptionalTheme } from '@/contexts/ThemeContext';
 import { useUiStore } from '@/stores/useUiStore';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
 import { SettingsGoogleDriveTab } from '@/components/settings/SettingsGoogleDriveTab';
 import { SettingsVehicleTypesTab } from '@/components/settings/SettingsVehicleTypesTab';
@@ -320,24 +319,21 @@ export function SettingsPage() {
       return { ...c, normalized };
     });
 
-    const summaryHtml = normalizedChanges
-      .map(
-        (c) =>
-          `<li style="margin-bottom:6px;text-align:left;"><strong>${escapeHtml(c.description)}</strong><br/><span style="color:#64748b;">เดิม:</span> ${escapeHtml(c.oldVal) || '(ว่าง)'}<br/><span style="color:#00744B;">ใหม่:</span> ${escapeHtml(c.normalized) || '(ว่าง)'}</li>`
-      )
-      .join('');
-
-    const confirm = await Swal.fire({
-      icon: 'question',
-      title: 'ยืนยันการบันทึกการตั้งค่า?',
-      html: `<ul style="padding-left:18px;font-size:13px;max-height:45vh;overflow:auto;">${summaryHtml}</ul>`,
-      showCancelButton: true,
-      confirmButtonText: 'ยืนยันบันทึก',
-      cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#00744B',
-      reverseButtons: true,
+    const confirmed = await confirmDialog({
+      variant: 'emerald',
+      icon: 'fa-solid fa-sliders',
+      title: 'ยืนยันการบันทึกการตั้งค่า',
+      subtitle: `เปลี่ยนแปลงทั้งหมด ${normalizedChanges.length} รายการ`,
+      confirmText: 'ยืนยันบันทึก',
+      cancelText: 'ยกเลิก',
+      changes: normalizedChanges.map((c) => ({
+        label: c.description,
+        keyName: c.key,
+        oldValue: c.oldVal,
+        newValue: c.normalized,
+      })),
     });
-    if (!confirm.isConfirmed) return;
+    if (!confirmed) return;
 
     setSaving(true);
     try {

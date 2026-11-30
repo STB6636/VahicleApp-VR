@@ -13,6 +13,7 @@ import { getCurrentYearBeBangkok } from '@/lib/thaiDate';
 import { formatCaretakerName, formatCaretakerPositionLevel } from '@/lib/caretakerFormatter';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { useUiStore } from '@/stores/useUiStore';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import { NotificationBell } from '@/components/common/NotificationBell';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
 
@@ -160,6 +161,25 @@ export function VehicleShell() {
   const yearBuddhist = getCurrentYearBeBangkok();
 
   const handleSignOut = async () => {
+    const confirmed = await confirmDialog({
+      variant: 'logout',
+      title: 'ยืนยันการออกจากระบบ',
+      subtitle: 'คุณต้องการออกจากระบบยานพาหนะในขณะนี้ใช่หรือไม่?',
+      confirmText: 'ออกจากระบบ',
+      cancelText: 'อยู่ในระบบต่อ',
+      userCard: {
+        initials,
+        name: displayName,
+        role: roleLabel,
+        org: orgLabel,
+      },
+      warningNote: {
+        tone: 'info',
+        text: 'ระบบจะล้างโทเคนเซสชันในแท็บนี้อย่างปลอดภัย',
+      },
+    });
+    if (!confirmed) return;
+
     await signOutVehicleApp();
     showToast('ออกจากระบบยานพาหนะแล้ว', 'info');
     navigate('/portal-required', { replace: true });

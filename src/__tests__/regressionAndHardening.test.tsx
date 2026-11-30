@@ -18,7 +18,7 @@ import { vehicleService } from '@/services/vehicleService';
 import { driveBridgeService } from '@/services/driveBridgeService';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
-import Swal from 'sweetalert2';
+import { useConfirmStore } from '@/stores/useConfirmStore';
 import type {
   PortalOrgUnitRow,
   PortalPersonnelDirectoryRow,
@@ -601,11 +601,7 @@ describe('Regression Suite: Interactive Modals, Async Org Selects, Terminal Lock
       checked_at: '2026-01-01T00:00:00Z',
     });
     const updateSpy = vi.spyOn(vehicleService, 'updateSettings').mockResolvedValue(undefined);
-    const swalSpy = vi.spyOn(Swal, 'fire').mockResolvedValue({
-      isConfirmed: true,
-      isDenied: false,
-      isDismissed: false,
-    } as never);
+    const confirmSpy = vi.spyOn(useConfirmStore.getState(), 'openConfirm').mockResolvedValue(true);
 
     await act(async () => {
       root.render(
@@ -641,7 +637,7 @@ describe('Regression Suite: Interactive Modals, Async Org Selects, Terminal Lock
     await flushPromises();
 
     expect(useUiStore.getState().toasts.some((t) => t.variant === 'error' && t.message.includes('1 - 15 MB'))).toBe(true);
-    expect(swalSpy).not.toHaveBeenCalled();
+    expect(confirmSpy).not.toHaveBeenCalled();
     expect(updateSpy).not.toHaveBeenCalled();
 
     // 2. Value 0 (< 1 MB) must also be rejected
@@ -656,7 +652,7 @@ describe('Regression Suite: Interactive Modals, Async Org Selects, Terminal Lock
     await flushPromises();
 
     expect(useUiStore.getState().toasts.some((t) => t.variant === 'error' && t.message.includes('1 - 15 MB'))).toBe(true);
-    expect(swalSpy).not.toHaveBeenCalled();
+    expect(confirmSpy).not.toHaveBeenCalled();
     expect(updateSpy).not.toHaveBeenCalled();
 
     // 3. Decimal value 10.5 on max_file_mb must be rejected (integer-only)
@@ -671,7 +667,7 @@ describe('Regression Suite: Interactive Modals, Async Org Selects, Terminal Lock
     await flushPromises();
 
     expect(useUiStore.getState().toasts.some((t) => t.variant === 'error' && t.message.includes('1 - 15 MB'))).toBe(true);
-    expect(swalSpy).not.toHaveBeenCalled();
+    expect(confirmSpy).not.toHaveBeenCalled();
     expect(updateSpy).not.toHaveBeenCalled();
 
     // 4. Decimal value 45.5 on warning_days_before must be rejected (prevents fn_get_warning_days() stripping '.' -> 455)
@@ -688,10 +684,10 @@ describe('Regression Suite: Interactive Modals, Async Org Selects, Terminal Lock
     await flushPromises();
 
     expect(useUiStore.getState().toasts.some((t) => t.variant === 'error' && t.message.includes('1 - 365 วัน'))).toBe(true);
-    expect(swalSpy).not.toHaveBeenCalled();
+    expect(confirmSpy).not.toHaveBeenCalled();
     expect(updateSpy).not.toHaveBeenCalled();
 
-    // 5. Value 15 (exact integer ceiling) must pass validation, prompt Swal, and save
+    // 5. Value 15 (exact integer ceiling) must pass validation, prompt ConfirmDialog, and save
     useUiStore.setState({ toasts: [] });
     await act(async () => {
       setter.call(warnInput, '45');
@@ -704,7 +700,7 @@ describe('Regression Suite: Interactive Modals, Async Org Selects, Terminal Lock
     });
     await flushPromises();
 
-    expect(swalSpy).toHaveBeenCalledTimes(1);
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(updateSpy).toHaveBeenCalledWith([
       expect.objectContaining({ key: 'max_file_mb', value: '15' }),
     ]);

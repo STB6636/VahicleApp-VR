@@ -60,9 +60,6 @@ export default defineConfig({
           if (id.includes('node_modules/@tanstack')) {
             return 'vendor-tanstack';
           }
-          if (id.includes('node_modules/sweetalert2')) {
-            return 'vendor-swal';
-          }
           return undefined;
         },
       },

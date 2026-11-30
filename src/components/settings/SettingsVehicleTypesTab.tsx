@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import Swal from 'sweetalert2';
 import { vehicleService, VEHICLE_TYPE_CODE_REGEX } from '@/services/vehicleService';
 import { portalDirectoryService } from '@/services/portalDirectoryService';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
-import { escapeHtml } from '@/lib/htmlUtils';
 import { useUiStore } from '@/stores/useUiStore';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import type { VehicleTypeRow, VehicleTypeUpsertInput } from '@/types/vehicle.types';
 
 const ICON_PRESETS = [
@@ -282,17 +281,25 @@ export function SettingsVehicleTypesTab() {
       showToast('ไม่สามารถลบประเภทยานพาหนะรายการสุดท้ายที่เปิดใช้งานอยู่ได้', 'error');
       return;
     }
-    const confirm = await Swal.fire({
-      icon: 'warning',
-      title: 'ยืนยันการลบประเภทยานพาหนะ?',
-      html: `<p style="font-size:14px;">ต้องการลบ <strong>${escapeHtml(row.name_th)}</strong> (<code>${escapeHtml(row.code)}</code>) หรือไม่?<br/><span style="font-size:12px;color:#64748b;">หากมียานพาหนะผูกใช้งานอยู่ ระบบจะป้องกันการลบและแนะนำให้กดปิดใช้งานแทน</span></p>`,
-      showCancelButton: true,
-      confirmButtonText: 'ยืนยันลบ',
-      cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#dc2626',
-      reverseButtons: true,
+    const confirmed = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-layer-group',
+      title: 'ยืนยันการลบประเภทยานพาหนะ',
+      subtitle: 'ลบตัวเลือกออกจากรายการ Dropdown',
+      confirmText: 'ยืนยันลบ',
+      cancelText: 'ยกเลิก',
+      targetCard: {
+        icon: row.icon_name || (row.is_vessel ? 'fa-ship' : 'fa-car-side'),
+        title: row.name_th,
+        badge: row.code,
+        subtitle: `หมวดหมู่: ${row.is_vessel ? 'เรือราชการ' : 'รถราชการ'}`,
+      },
+      warningNote: {
+        tone: 'warning',
+        text: 'หากมียานพาหนะผูกใช้งานประเภทนี้อยู่ ระบบจะป้องกันการลบอัตโนมัติและแนะนำให้กด “ปิดใช้งาน” แทน',
+      },
     });
-    if (!confirm.isConfirmed) return;
+    if (!confirmed) return;
 
     setBusyRowId(row.id);
     try {

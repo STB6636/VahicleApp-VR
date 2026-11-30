@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import Swal from 'sweetalert2';
 import { vehicleService } from '@/services/vehicleService';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { VehicleStatusBadge } from '@/components/common/VehicleStatusBadge';
@@ -10,9 +9,9 @@ import { VehicleDetailModal } from '@/components/vehicles/VehicleDetailModal';
 import { ALL_VEHICLE_STATUS_ORDER, VEHICLE_STATUS_MAP } from '@/lib/vehicleStatus';
 import { formatThaiDate } from '@/lib/thaiDate';
 import { formatVehicleCaretakerPositionLevel } from '@/lib/caretakerFormatter';
-import { escapeHtml } from '@/lib/htmlUtils';
 import { useAuthStore, isVehicleAdminOrAbove } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { confirmDialog } from '@/stores/useConfirmStore';
 import type { VehicleEnrichedRow, VehicleStatusCode } from '@/types/vehicle.types';
 
 type SortKey = 'status' | 'type' | 'expiry' | 'code';
@@ -154,17 +153,30 @@ export function VehiclesPage() {
   };
 
   const handleDelete = async (v: VehicleEnrichedRow) => {
-    const confirm = await Swal.fire({
-      icon: 'warning',
-      title: 'ยืนยันการลบข้อมูลยานพาหนะ?',
-      html: `<p style="font-size:14px;">ต้องการลบ <strong>${escapeHtml(v.vehicle_label)}</strong> (${escapeHtml(v.vehicle_code)}) ออกจากทะเบียนหรือไม่?<br/><span style="color:#be123c;font-size:12px;">ประวัติกิจกรรมทั้งหมดของยานพาหนะรายการนี้จะถูกลบไปด้วย</span></p>`,
-      showCancelButton: true,
-      confirmButtonText: 'ยืนยันลบข้อมูล',
-      cancelButtonText: 'ยกเลิก',
-      confirmButtonColor: '#dc2626',
-      reverseButtons: true,
+    const subtitleParts = [
+      v.vehicle_type_name,
+      v.department_name || v.office_name || undefined,
+    ].filter(Boolean);
+
+    const confirmed = await confirmDialog({
+      variant: 'danger',
+      icon: 'fa-solid fa-trash-can',
+      title: 'ยืนยันการลบข้อมูลยานพาหนะ',
+      subtitle: 'การดำเนินการนี้ไม่สามารถย้อนกลับได้',
+      confirmText: 'ยืนยันลบข้อมูล',
+      cancelText: 'ยกเลิก',
+      targetCard: {
+        icon: v.vehicle_type_icon || (v.is_vessel ? 'fa-ship' : 'fa-car-side'),
+        title: v.vehicle_label,
+        badge: v.vehicle_code,
+        subtitle: subtitleParts.join(' · ') || undefined,
+      },
+      warningNote: {
+        tone: 'danger',
+        text: 'ประวัติกิจกรรมต่อภาษี / ซ่อมบำรุงทั้งหมดของยานพาหนะรายการนี้จะถูกลบออกจากฐานข้อมูลไปด้วย',
+      },
     });
-    if (!confirm.isConfirmed) return;
+    if (!confirmed) return;
 
     try {
       await vehicleService.deleteVehicle(v.id, {

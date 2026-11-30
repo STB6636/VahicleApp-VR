@@ -705,7 +705,9 @@ describe('Regression Suite: Interactive Modals, Async Org Selects, Terminal Lock
     await flushPromises();
 
     expect(swalSpy).toHaveBeenCalledTimes(1);
-    expect(updateSpy).toHaveBeenCalledWith([{ key: 'max_file_mb', value: '15' }]);
+    expect(updateSpy).toHaveBeenCalledWith([
+      expect.objectContaining({ key: 'max_file_mb', value: '15' }),
+    ]);
 
     cleanup();
   });

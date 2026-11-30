@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   computeNineStatusSummary,
   filterReportVehicles,
@@ -6,9 +6,14 @@ import {
   groupVesselsForReport,
 } from '@/lib/reportUtils';
 import {
+  buildVehicleSubFolderPath,
   clampMaxFileMb,
+  driveBridgeService,
   extractGoogleDriveId,
+  formatBangkokRecordDateFolder,
+  formatDriveBridgeFetchError,
   MAX_DRIVE_BRIDGE_FILE_MB,
+  sanitizeDriveFolderSegment,
   validateAttachmentFile,
 } from '@/services/driveBridgeService';
 import type { VehicleEnrichedRow } from '@/types/vehicle.types';
@@ -150,5 +155,210 @@ describe('Phase 3: Google Drive Bridge helpers', () => {
     );
     expect(nanLimitCheck.valid).toBe(false);
     expect(nanLimitCheck.error).toContain('10 MB');
+  });
+});
+
+describe('v2.1 Google Drive Bridge: 2-Level Subfolders, Dual-Protocol & CORS Diagnostics', () => {
+  const VALID_GAS_URL = 'https://script.google.com/macros/s/AKfycbxTestValidBridge1234567890/exec';
+  const VALID_FOLDER_ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz12345';
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('sanitizes Level-1 folder segments and formats Level-2 Bangkok recording date as DD-MM-BBBB', () => {
+    expect(sanitizeDriveFolderSegment('กท.1234/2569')).toBe('กท.1234-2569');
+    expect(sanitizeDriveFolderSegment('  เรือตรวจการณ์:*?"<>|\\ 01  ')).toBe('เรือตรวจการณ์ 01');
+    expect(sanitizeDriveFolderSegment('   ')).toBe('');
+    expect(sanitizeDriveFolderSegment('A'.repeat(130))).toHaveLength(100);
+
+    // 2026-11-30 10:00 UTC = 2026-11-30 17:00 Asia/Bangkok -> 30-11-2569
+    expect(formatBangkokRecordDateFolder(new Date('2026-11-30T10:00:00Z'))).toBe('30-11-2569');
+    // 2026-11-30 18:30 UTC = 2026-12-01 01:30 Asia/Bangkok -> 01-12-2569
+    expect(formatBangkokRecordDateFolder(new Date('2026-11-30T18:30:00Z'))).toBe('01-12-2569');
+    // ISO date string -> DD-MM-BBBB
+    expect(formatBangkokRecordDateFolder('2026-11-30')).toBe('30-11-2569');
+
+    expect(
+      buildVehicleSubFolderPath({
+        level1: 'กท.1234/2569',
+        recordDate: new Date('2026-11-30T10:00:00Z'),
+      })
+    ).toEqual(['กท.1234-2569', '30-11-2569']);
+
+    expect(
+      buildVehicleSubFolderPath({
+        level1: '   ',
+        recordDate: '2026-11-30',
+      })
+    ).toEqual(['ไม่ระบุทะเบียน', '30-11-2569']);
+  });
+
+  it('formats Failed to fetch / CORS errors into actionable 4-point Thai diagnostics', () => {
+    const msg = formatDriveBridgeFetchError(new TypeError('Failed to fetch'));
+    expect(msg).toContain('Who has access');
+    expect(msg).toContain('Anyone');
+    expect(msg).toContain('doGet');
+    expect(msg).toContain('Authorize');
+
+    expect(formatDriveBridgeFetchError(new Error('Drive quota exceeded'))).toBe('Drive quota exceeded');
+  });
+
+  it('verifyBridgePing supports GET verify&mode=ping, v2.5 fallback, POST fallback on Failed to fetch, and Thai CORS diagnostics', async () => {
+    // 1. Direct GET ?action=verify&mode=ping succeeds
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: true, version: '2.1.0', service: 'VehicleApp-DriveBridge' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const res1 = await driveBridgeService.verifyBridgePing(VALID_GAS_URL);
+    expect(res1.ok).toBe(true);
+    expect(res1.message).toContain('2.1.0');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // 2. Legacy Portal SSO v2.5 responds with JSON mentioning missing folderId -> treated as reachable
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ success: false, version: '2.5.0', message: 'ไม่พบพารามิเตอร์ folderId' }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    const res2 = await driveBridgeService.verifyBridgePing(VALID_GAS_URL);
+    expect(res2.ok).toBe(true);
+    expect(res2.message).toContain('v2.5+');
+
+    // 3. GET throws Failed to fetch (v1.0 script without doGet) -> falls back to POST { action: 'ping' }
+    fetchMock.mockReset();
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, version: '1.0.0', message: 'pong' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+    const res3 = await driveBridgeService.verifyBridgePing(VALID_GAS_URL);
+    expect(res3.ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1]?.method).toBe('POST');
+
+    // 4. Both GET & POST fail with Failed to fetch -> clear Thai CORS diagnostic
+    fetchMock.mockReset();
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const res4 = await driveBridgeService.verifyBridgePing(VALID_GAS_URL);
+    expect(res4.ok).toBe(false);
+    expect(res4.message).toContain('Who has access');
+  });
+
+  it('testFolderLink preserves valid GET JSON errors without masking via POST and falls back to POST only on transport failure', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1. Valid JSON error from GET must NOT trigger POST fallback
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ success: false, version: '2.8.0', message: 'ไม่สามารถเข้าถึงโฟลเดอร์ได้: Access denied' }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    const errRes = await driveBridgeService.testFolderLink({
+      bridgeUrl: VALID_GAS_URL,
+      folderIdOrUrl: VALID_FOLDER_ID,
+    });
+    expect(errRes.ok).toBe(false);
+    expect(errRes.message).toContain('ไม่สามารถเข้าถึงโฟลเดอร์ได้');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // 2. Transport failure (Failed to fetch) on GET falls back to POST testFolder
+    fetchMock.mockReset();
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ ok: true, folderId: VALID_FOLDER_ID, folderName: 'โฟลเดอร์ภาษีรถ' }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      );
+    const okRes = await driveBridgeService.testFolderLink({
+      bridgeUrl: VALID_GAS_URL,
+      folderIdOrUrl: VALID_FOLDER_ID,
+    });
+    expect(okRes.ok).toBe(true);
+    expect(okRes.folderName).toBe('โฟลเดอร์ภาษีรถ');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('uploadFile sends dual-protocol payload with 2-level subFolderPath, retries legacy uploadFile action, and never poisons folderId with root', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    class MockFileReader {
+      result: string | ArrayBuffer | null = 'data:application/pdf;base64,JVBERi0xLjQK';
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsDataURL() {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal('FileReader', MockFileReader);
+
+    const sampleFile = new File(['%PDF-1.4'], 'receipt.pdf', { type: 'application/pdf' });
+
+    // 1. First call gets Unsupported action: upload -> retries with action: 'uploadFile'
+    //    Response intentionally omits folderId to verify we never fall back to root folderId
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: false, error: 'Unsupported action: upload' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            url: 'https://drive.google.com/file/d/file-abc-123/view',
+            fileName: 'receipt.pdf',
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      );
+
+    const result = await driveBridgeService.uploadFile({
+      bridgeUrl: VALID_GAS_URL,
+      folderIdOrUrl: VALID_FOLDER_ID,
+      vehicleCode: 'VH0001',
+      vehicleLabel: 'กท.1234/2569',
+      level1FolderLabel: 'กท.1234/2569',
+      recordDate: new Date('2026-11-30T10:00:00Z'),
+      targetType: 'activity',
+      file: sampleFile,
+      maxFileMb: 10,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    const secondBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+
+    expect(firstBody.action).toBe('upload');
+    expect(secondBody.action).toBe('uploadFile');
+    // Dual-protocol keys present
+    expect(firstBody.base64).toBe('JVBERi0xLjQK');
+    expect(firstBody.base64Data).toBe('JVBERi0xLjQK');
+    expect(firstBody.filename).toBe('receipt.pdf');
+    expect(firstBody.fileName).toBe('receipt.pdf');
+    // 2-level folder path [Layer 1, DD-MM-BBBB]
+    expect(firstBody.subFolderPath).toEqual(['กท.1234-2569', '30-11-2569']);
+    expect(firstBody.existingFolderId).toBe('');
+    // Never falls back to rootFolderId!
+    expect(result.folderId).toBe('');
+    expect(result.url).toBe('https://drive.google.com/file/d/file-abc-123/view');
+    expect(result.fileName).toBe('receipt.pdf');
   });
 });

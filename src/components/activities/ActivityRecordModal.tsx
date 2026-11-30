@@ -5,7 +5,13 @@ import { ThaiDatePicker, focusInvalidThaiDateInput } from '@/components/common/T
 import { VehicleStatusBadge } from '@/components/common/VehicleStatusBadge';
 import { VehiclePickerModal } from '@/components/activities/VehiclePickerModal';
 import { vehicleService } from '@/services/vehicleService';
-import { clampMaxFileMb, driveBridgeService, validateAttachmentFile } from '@/services/driveBridgeService';
+import {
+  clampMaxFileMb,
+  driveBridgeService,
+  extractGoogleDriveId,
+  isValidGasExecUrl,
+  validateAttachmentFile,
+} from '@/services/driveBridgeService';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import {
   ACTIVITY_TYPE_LIST,
@@ -68,7 +74,9 @@ export function ActivityRecordModal({
   const maxFileMb = clampMaxFileMb(settingsMap.max_file_mb, 10);
   const driveBridgeUrl = (settingsMap.gas_drive_bridge_url || '').trim();
   const activityFolderId = (settingsMap.activity_folder_id || '').trim();
-  const canUploadFile = Boolean(driveBridgeUrl && activityFolderId);
+  const canUploadFile = Boolean(
+    isValidGasExecUrl(driveBridgeUrl) && extractGoogleDriveId(activityFolderId)
+  );
 
   const availableActivityTypes = useMemo(
     () => ACTIVITY_TYPE_LIST.filter((item) => !item.superAdminOnly || isSuper),
@@ -204,6 +212,20 @@ export function ActivityRecordModal({
 
       if (file) {
         const leadVehicle = selectedVehicles[0];
+        const resolveVehiclePrimaryId = (v?: VehicleEnrichedRow): string => {
+          if (!v) return 'VEHICLE';
+          if (v.is_vessel) {
+            const renewedDoc = activityType === 'TAX_RENEWAL' ? documentNo.trim() : '';
+            return renewedDoc || v.vessel_license_no?.trim() || v.vessel_name?.trim() || v.vehicle_code;
+          }
+          return v.license_plate?.trim() || v.vehicle_code;
+        };
+        const leadIdLabel = resolveVehiclePrimaryId(leadVehicle);
+        const level1FolderLabel =
+          selectedVehicles.length > 1
+            ? `กลุ่ม_${leadIdLabel}_รวม_${selectedVehicles.length}_คัน`
+            : leadIdLabel;
+
         const uploadRes = await driveBridgeService.uploadFile({
           bridgeUrl: driveBridgeUrl,
           folderIdOrUrl: activityFolderId,
@@ -215,7 +237,8 @@ export function ActivityRecordModal({
             selectedVehicles.length > 1
               ? `${selectedVehicles.length}-vehicles`
               : leadVehicle?.vehicle_label || 'activity',
-          // Activity proofs always live under `activity_folder_id`, never inside a vessel's `vessel_license_folder_id`
+          level1FolderLabel,
+          // Layer 2 uses actual recording date (`DD-MM-BBBB` Asia/Bangkok)
           existingFolderId: null,
           targetType: 'activity',
           file,

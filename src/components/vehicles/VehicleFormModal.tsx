@@ -9,7 +9,12 @@ import { SmartCaretakerCombobox } from '@/components/common/SmartCaretakerCombob
 import { VehicleStatusBadge } from '@/components/common/VehicleStatusBadge';
 import { vehicleService } from '@/services/vehicleService';
 import { portalDirectoryService } from '@/services/portalDirectoryService';
-import { driveBridgeService, validateAttachmentFile } from '@/services/driveBridgeService';
+import {
+  driveBridgeService,
+  extractGoogleDriveId,
+  isValidGasExecUrl,
+  validateAttachmentFile,
+} from '@/services/driveBridgeService';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import {
@@ -125,7 +130,9 @@ export function VehicleFormModal({
   const maxFileMb = settings.maxFileMb;
   const driveBridgeUrl = settings.gasDriveBridgeUrl;
   const vesselFolderId = settings.vesselLicenseFolderId;
-  const canUploadVesselFile = Boolean(driveBridgeUrl && vesselFolderId);
+  const canUploadVesselFile = Boolean(
+    isValidGasExecUrl(driveBridgeUrl) && extractGoogleDriveId(vesselFolderId)
+  );
 
   const { data: orgUnits = [], isLoading: loadingOrgUnits } = useQuery({
     queryKey: QUERY_KEYS.portalOrgUnits,
@@ -512,17 +519,20 @@ export function VehicleFormModal({
         let latestFileUrl = editingVehicle.latest_file_url ?? null;
 
         if (isVessel && vesselFile) {
+          const level1Label =
+            values.vessel_license_no?.trim() || values.vessel_name?.trim() || editingVehicle.vehicle_code;
           const uploadRes = await driveBridgeService.uploadFile({
             bridgeUrl: driveBridgeUrl,
             folderIdOrUrl: vesselFolderId,
             vehicleCode: editingVehicle.vehicle_code,
             vehicleLabel: values.vessel_name?.trim() || 'vessel',
-            existingFolderId: attachmentFolderId,
+            level1FolderLabel: level1Label,
+            existingFolderId: null,
             targetType: 'vessel_license',
             file: vesselFile,
             maxFileMb,
           });
-          attachmentFolderId = uploadRes.folderId;
+          attachmentFolderId = uploadRes.folderId || attachmentFolderId;
           latestFileUrl = uploadRes.url;
         }
 
@@ -538,18 +548,21 @@ export function VehicleFormModal({
 
         if (isVessel && vesselFile) {
           try {
+            const level1Label =
+              values.vessel_license_no?.trim() || values.vessel_name?.trim() || created.vehicle_code;
             const uploadRes = await driveBridgeService.uploadFile({
               bridgeUrl: driveBridgeUrl,
               folderIdOrUrl: vesselFolderId,
               vehicleCode: created.vehicle_code,
               vehicleLabel: values.vessel_name?.trim() || 'vessel',
+              level1FolderLabel: level1Label,
               existingFolderId: null,
               targetType: 'vessel_license',
               file: vesselFile,
               maxFileMb,
             });
             await vehicleService.updateVehicleAttachment(created.id, {
-              attachment_folder_id: uploadRes.folderId,
+              attachment_folder_id: uploadRes.folderId || null,
               latest_file_url: uploadRes.url,
             });
           } catch (uploadErr) {

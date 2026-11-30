@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Swal from 'sweetalert2';
-import { vehicleService } from '@/services/vehicleService';
+import { vehicleService, VEHICLE_TYPE_CODE_REGEX } from '@/services/vehicleService';
 import { portalDirectoryService } from '@/services/portalDirectoryService';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
@@ -42,6 +42,7 @@ export function SettingsVehicleTypesTab() {
   const showToast = useUiStore((s) => s.showToast);
 
   const [reordering, setReordering] = useState(false);
+  const [busyRowId, setBusyRowId] = useState<string | null>(null);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<VehicleTypeRow | null>(null);
   const [formState, setFormState] = useState<VehicleTypeUpsertInput>({
@@ -59,7 +60,13 @@ export function SettingsVehicleTypesTab() {
   const [batchRows, setBatchRows] = useState<BatchRowDraft[]>([emptyBatchRow()]);
   const [savingBatch, setSavingBatch] = useState(false);
 
-  const { data: types = [], isLoading } = useQuery({
+  const {
+    data: types = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: QUERY_KEYS.vehicleTypesAll,
     queryFn: vehicleService.listAllVehicleTypes,
   });
@@ -74,6 +81,8 @@ export function SettingsVehicleTypesTab() {
     new Set(['พนักงานขับรถยนต์', 'นายท้ายเรือ', 'ช่างเครื่องเรือ', ...positionNames])
   );
 
+  const activeCount = types.filter((t) => t.is_active).length;
+
   const invalidateAll = async () => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: QUERY_KEYS.vehicleTypes }),
@@ -86,7 +95,7 @@ export function SettingsVehicleTypesTab() {
 
   const handleMove = async (index: number, direction: -1 | 1) => {
     const target = index + direction;
-    if (target < 0 || target >= types.length || reordering) return;
+    if (target < 0 || target >= types.length || reordering || busyRowId) return;
     const nextOrder = [...types];
     const [moved] = nextOrder.splice(index, 1);
     nextOrder.splice(target, 0, moved);
@@ -134,13 +143,33 @@ export function SettingsVehicleTypesTab() {
 
   const handleSaveSingle = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formState.code.trim() || !formState.name_th.trim()) {
+    const cleanCode = formState.code.trim().toUpperCase();
+    const cleanName = formState.name_th.trim();
+
+    if (!cleanCode || !cleanName) {
       showToast('กรุณากรอกรหัส (Code) และชื่อประเภทยานพาหนะภาษาไทย', 'warning');
       return;
     }
+    if (!VEHICLE_TYPE_CODE_REGEX.test(cleanCode)) {
+      showToast('รหัส (Code) ต้องเป็นอักษรอังกฤษพิมพ์ใหญ่ ตัวเลข หรือ _ เท่านั้น (1-30 ตัวอักษร)', 'error');
+      return;
+    }
+    if (editingRow?.is_active && formState.is_active === false && activeCount <= 1) {
+      showToast('ไม่สามารถปิดใช้งานประเภทยานพาหนะรายการสุดท้ายที่เปิดใช้งานอยู่ได้', 'error');
+      return;
+    }
+    if (formState.is_default && formState.is_active === false) {
+      showToast('ไม่สามารถตั้งรายการที่ปิดใช้งานเป็นค่าเริ่มต้นได้', 'error');
+      return;
+    }
+
     setSavingSingle(true);
     try {
-      await vehicleService.saveVehicleType(formState);
+      await vehicleService.saveVehicleType({
+        ...formState,
+        code: cleanCode,
+        name_th: cleanName,
+      });
       await invalidateAll();
       showToast(
         editingRow ? 'อัปเดตประเภทยานพาหนะเรียบร้อยแล้ว' : 'เพิ่มประเภทยานพาหนะใหม่เรียบร้อยแล้ว',
@@ -156,15 +185,44 @@ export function SettingsVehicleTypesTab() {
 
   const handleSaveBatch = async (e: React.FormEvent) => {
     e.preventDefault();
-    const valid = batchRows.filter((r) => r.code.trim() && r.name_th.trim());
-    if (valid.length === 0) {
+    // Skip only rows where BOTH code and name_th are completely blank
+    const nonBlank = batchRows
+      .map((r, idx) => ({ ...r, rowNo: idx + 1 }))
+      .filter((r) => r.code.trim() || r.name_th.trim());
+
+    if (nonBlank.length === 0) {
       showToast('กรุณากรอกอย่างน้อย 1 รายการให้ครบทั้ง Code และชื่อภาษาไทย', 'warning');
       return;
     }
+
+    const existingCodes = new Set(types.map((t) => t.code.toUpperCase()));
+    const seen = new Set<string>();
+    for (const r of nonBlank) {
+      const code = r.code.trim().toUpperCase();
+      const name = r.name_th.trim();
+      if (!code || !name) {
+        showToast(`แถวที่ ${r.rowNo}: กรุณากรอกให้ครบทั้งรหัส (Code) และชื่อภาษาไทย`, 'error');
+        return;
+      }
+      if (!VEHICLE_TYPE_CODE_REGEX.test(code)) {
+        showToast(`แถวที่ ${r.rowNo}: รหัส "${code}" ไม่ถูกต้อง (ใช้ A-Z, 0-9, _ เท่านั้น)`, 'error');
+        return;
+      }
+      if (existingCodes.has(code)) {
+        showToast(`แถวที่ ${r.rowNo}: รหัส "${code}" มีอยู่ในระบบแล้ว`, 'error');
+        return;
+      }
+      if (seen.has(code)) {
+        showToast(`พบรหัส "${code}" ซ้ำกันในรายการที่กำลังเพิ่ม`, 'error');
+        return;
+      }
+      seen.add(code);
+    }
+
     setSavingBatch(true);
     try {
       await vehicleService.saveVehicleTypesBatch(
-        valid.map((r) => ({
+        nonBlank.map((r) => ({
           code: r.code,
           name_th: r.name_th,
           is_vessel: r.is_vessel,
@@ -173,7 +231,7 @@ export function SettingsVehicleTypesTab() {
         }))
       );
       await invalidateAll();
-      showToast(`เพิ่มประเภทยานพาหนะใหม่ ${valid.length} รายการเรียบร้อยแล้ว`, 'success');
+      showToast(`เพิ่มประเภทยานพาหนะใหม่ ${nonBlank.length} รายการเรียบร้อยแล้ว`, 'success');
       setBatchOpen(false);
       setBatchRows([emptyBatchRow()]);
     } catch (err) {
@@ -184,6 +242,12 @@ export function SettingsVehicleTypesTab() {
   };
 
   const handleToggleActive = async (row: VehicleTypeRow) => {
+    if (busyRowId || reordering) return;
+    if (row.is_active && activeCount <= 1) {
+      showToast('ไม่สามารถปิดใช้งานประเภทยานพาหนะรายการสุดท้ายที่เปิดใช้งานอยู่ได้', 'error');
+      return;
+    }
+    setBusyRowId(row.id);
     try {
       await vehicleService.toggleVehicleTypeActive(row.id, !row.is_active);
       await invalidateAll();
@@ -193,20 +257,31 @@ export function SettingsVehicleTypesTab() {
       );
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'เปลี่ยนสถานะไม่สำเร็จ', 'error');
+    } finally {
+      setBusyRowId(null);
     }
   };
 
   const handleSetDefault = async (row: VehicleTypeRow) => {
+    if (busyRowId || reordering) return;
+    setBusyRowId(row.id);
     try {
       await vehicleService.setDefaultVehicleType(row.id);
       await invalidateAll();
       showToast(`ตั้ง "${row.name_th}" เป็นประเภทยานพาหนะเริ่มต้นแล้ว`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'ตั้งค่าเริ่มต้นไม่สำเร็จ', 'error');
+    } finally {
+      setBusyRowId(null);
     }
   };
 
   const handleDelete = async (row: VehicleTypeRow) => {
+    if (busyRowId || reordering) return;
+    if (row.is_active && activeCount <= 1) {
+      showToast('ไม่สามารถลบประเภทยานพาหนะรายการสุดท้ายที่เปิดใช้งานอยู่ได้', 'error');
+      return;
+    }
     const confirm = await Swal.fire({
       icon: 'warning',
       title: 'ยืนยันการลบประเภทยานพาหนะ?',
@@ -218,12 +293,16 @@ export function SettingsVehicleTypesTab() {
       reverseButtons: true,
     });
     if (!confirm.isConfirmed) return;
+
+    setBusyRowId(row.id);
     try {
       await vehicleService.deleteVehicleType(row.id, { code: row.code, name_th: row.name_th });
       await invalidateAll();
       showToast(`ลบประเภท "${row.name_th}" เรียบร้อยแล้ว`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'ลบประเภทยานพาหนะไม่สำเร็จ', 'error');
+    } finally {
+      setBusyRowId(null);
     }
   };
 
@@ -258,6 +337,19 @@ export function SettingsVehicleTypesTab() {
         </div>
       </div>
 
+      {isError && (
+        <div className="rounded-2xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/35 p-4 text-xs text-rose-800 dark:text-rose-200 flex items-center justify-between gap-3">
+          <span>
+            <i className="fa-solid fa-triangle-exclamation mr-1.5" />
+            โหลดข้อมูลประเภทยานพาหนะไม่สำเร็จ:{' '}
+            {error instanceof Error ? error.message : 'กรุณาลองใหม่อีกครั้ง'}
+          </span>
+          <button type="button" onClick={() => void refetch()} className="bma-btn-outline text-xs py-1">
+            ลองใหม่
+          </button>
+        </div>
+      )}
+
       <section className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           {isLoading ? (
@@ -283,124 +375,131 @@ export function SettingsVehicleTypesTab() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-[#244737]">
-                {types.map((row, idx) => (
-                  <tr
-                    key={row.id}
-                    className={`hover:bg-slate-50/70 dark:hover:bg-white/5 ${
-                      row.is_active ? '' : 'opacity-60'
-                    }`}
-                  >
-                    <td className="px-4 py-3 text-center">
-                      <div className="inline-flex items-center gap-1">
-                        <span className="font-mono text-xs font-bold w-5 text-slate-500">
-                          {idx + 1}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={idx === 0 || reordering}
-                          onClick={() => void handleMove(idx, -1)}
-                          aria-label={`เลื่อน ${row.name_th} ขึ้น`}
-                          className="btn-sort-arrow"
-                        >
-                          <i className="fa-solid fa-chevron-up text-[10px]" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === types.length - 1 || reordering}
-                          onClick={() => void handleMove(idx, 1)}
-                          aria-label={`เลื่อน ${row.name_th} ลง`}
-                          className="btn-sort-arrow"
-                        >
-                          <i className="fa-solid fa-chevron-down text-[10px]" />
-                        </button>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
-                      {row.code}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-8 h-8 rounded-lg bg-emerald-500/12 text-[#00744B] dark:text-emerald-300 flex items-center justify-center shrink-0">
-                          <i className={`fa-solid ${row.icon_name || 'fa-car-side'} text-xs`} />
-                        </span>
-                        <span className="font-bold text-slate-800 dark:text-white">
-                          {row.name_th}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      {row.is_vessel ? (
-                        <span className="px-2.5 py-0.5 rounded-full font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300">
-                          เรือราชการ
-                        </span>
-                      ) : (
-                        <span className="px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/12 text-[#00744B] dark:text-emerald-300">
-                          รถราชการ
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
-                      {row.default_caretaker_position || '-'}
-                    </td>
-                    <td className="px-4 py-3 text-xs whitespace-nowrap">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {row.is_default && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-400/40">
-                            <i className="fa-solid fa-star mr-1" />
-                            ค่าเริ่มต้น
+                {types.map((row, idx) => {
+                  const rowBusy = busyRowId === row.id;
+                  return (
+                    <tr
+                      key={row.id}
+                      className={`hover:bg-slate-50/70 dark:hover:bg-white/5 ${
+                        row.is_active ? '' : 'opacity-60'
+                      }`}
+                    >
+                      <td className="px-4 py-3 text-center">
+                        <div className="inline-flex items-center gap-1">
+                          <span className="font-mono text-xs font-bold w-5 text-slate-500">
+                            {idx + 1}
                           </span>
-                        )}
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            row.is_active
-                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                          }`}
-                        >
-                          {row.is_active ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
-                        {!row.is_default && row.is_active && (
                           <button
                             type="button"
-                            onClick={() => void handleSetDefault(row)}
-                            title="ตั้งเป็นค่าเริ่มต้น"
-                            className="w-8 h-8 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center text-xs transition"
+                            disabled={idx === 0 || reordering || Boolean(busyRowId)}
+                            onClick={() => void handleMove(idx, -1)}
+                            aria-label={`เลื่อน ${row.name_th} ขึ้น`}
+                            className="btn-sort-arrow"
                           >
-                            <i className="fa-regular fa-star" />
+                            <i className="fa-solid fa-chevron-up text-[10px]" />
                           </button>
+                          <button
+                            type="button"
+                            disabled={idx === types.length - 1 || reordering || Boolean(busyRowId)}
+                            onClick={() => void handleMove(idx, 1)}
+                            aria-label={`เลื่อน ${row.name_th} ลง`}
+                            className="btn-sort-arrow"
+                          >
+                            <i className="fa-solid fa-chevron-down text-[10px]" />
+                          </button>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs font-bold text-slate-700 dark:text-slate-200">
+                        {row.code}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-8 h-8 rounded-lg bg-emerald-500/12 text-[#00744B] dark:text-emerald-300 flex items-center justify-center shrink-0">
+                            <i className={`fa-solid ${row.icon_name || 'fa-car-side'} text-xs`} />
+                          </span>
+                          <span className="font-bold text-slate-800 dark:text-white">
+                            {row.name_th}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        {row.is_vessel ? (
+                          <span className="px-2.5 py-0.5 rounded-full font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                            เรือราชการ
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/12 text-[#00744B] dark:text-emerald-300">
+                            รถราชการ
+                          </span>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleActive(row)}
-                          title={row.is_active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}
-                          className="w-8 h-8 rounded-lg border border-slate-200 dark:border-[#244737] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center text-xs transition"
-                        >
-                          <i className={`fa-solid ${row.is_active ? 'fa-toggle-on text-emerald-600' : 'fa-toggle-off'}`} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(row)}
-                          title="แก้ไข"
-                          className="w-8 h-8 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center text-xs transition"
-                        >
-                          <i className="fa-solid fa-pen" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(row)}
-                          title="ลบ"
-                          className="w-8 h-8 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center text-xs transition"
-                        >
-                          <i className="fa-solid fa-trash-can" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                        {row.default_caretaker_position || '-'}
+                      </td>
+                      <td className="px-4 py-3 text-xs whitespace-nowrap">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {row.is_default && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-400/40">
+                              <i className="fa-solid fa-star mr-1" />
+                              ค่าเริ่มต้น
+                            </span>
+                          )}
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              row.is_active
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {row.is_active ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          {!row.is_default && row.is_active && (
+                            <button
+                              type="button"
+                              disabled={rowBusy || Boolean(busyRowId)}
+                              onClick={() => void handleSetDefault(row)}
+                              title="ตั้งเป็นค่าเริ่มต้น"
+                              className="w-8 h-8 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center text-xs transition disabled:opacity-40"
+                            >
+                              <i className={`fa-${rowBusy ? 'solid fa-spinner fa-spin' : 'regular fa-star'}`} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={rowBusy || Boolean(busyRowId)}
+                            onClick={() => void handleToggleActive(row)}
+                            title={row.is_active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}
+                            className="w-8 h-8 rounded-lg border border-slate-200 dark:border-[#244737] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center text-xs transition disabled:opacity-40"
+                          >
+                            <i className={`fa-solid ${row.is_active ? 'fa-toggle-on text-emerald-600' : 'fa-toggle-off'}`} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(busyRowId)}
+                            onClick={() => handleOpenEdit(row)}
+                            title="แก้ไข"
+                            className="w-8 h-8 rounded-lg border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center text-xs transition disabled:opacity-40"
+                          >
+                            <i className="fa-solid fa-pen" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={rowBusy || Boolean(busyRowId)}
+                            onClick={() => void handleDelete(row)}
+                            title="ลบ"
+                            className="w-8 h-8 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center text-xs transition disabled:opacity-40"
+                          >
+                            <i className="fa-solid fa-trash-can" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -441,7 +540,7 @@ export function SettingsVehicleTypesTab() {
         <form id="vtype-single-form" onSubmit={handleSaveSingle} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="bma-label">รหัสประเภท (Code) *</label>
+              <label className="bma-label">รหัสประเภท (Code: A-Z, 0-9, _) *</label>
               <input
                 type="text"
                 value={formState.code}
@@ -501,6 +600,13 @@ export function SettingsVehicleTypesTab() {
             </div>
           </div>
 
+          {editingRow && editingRow.is_vessel !== formState.is_vessel && (
+            <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/35 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
+              <i className="fa-solid fa-triangle-exclamation mr-1.5" />
+              คำเตือน: การเปลี่ยนหมวดหมู่ระหว่าง <strong>รถราชการ ↔ เรือราชการ</strong> จะเปลี่ยนรูปแบบการแสดงผลและกลุ่มรายงานของยานพาหนะเดิมทั้งหมดที่ผูกกับประเภทนี้
+            </div>
+          )}
+
           <div>
             <label className="bma-label">ไอคอน Font Awesome</label>
             <div className="flex flex-wrap gap-2">
@@ -527,7 +633,14 @@ export function SettingsVehicleTypesTab() {
               <input
                 type="checkbox"
                 checked={formState.is_active !== false}
-                onChange={(e) => setFormState((p) => ({ ...p, is_active: e.target.checked }))}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setFormState((p) => ({
+                    ...p,
+                    is_active: checked,
+                    ...(checked ? {} : { is_default: false }),
+                  }));
+                }}
                 className="rounded border-slate-300 text-[#00744B]"
               />
               <span>เปิดใช้งานใน Dropdown</span>
@@ -536,7 +649,14 @@ export function SettingsVehicleTypesTab() {
               <input
                 type="checkbox"
                 checked={Boolean(formState.is_default)}
-                onChange={(e) => setFormState((p) => ({ ...p, is_default: e.target.checked }))}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setFormState((p) => ({
+                    ...p,
+                    is_default: checked,
+                    ...(checked ? { is_active: true } : {}),
+                  }));
+                }}
                 className="rounded border-slate-300 text-amber-500"
               />
               <span>ตั้งเป็นค่าเริ่มต้นเมื่อเพิ่มยานพาหนะ</span>
@@ -550,7 +670,7 @@ export function SettingsVehicleTypesTab() {
         open={batchOpen}
         onClose={() => setBatchOpen(false)}
         title="เพิ่มประเภทยานพาหนะหลายรายการพร้อมกัน"
-        subtitle="กรอกรหัส ชื่อไทย หมวดหมู่ และตำแหน่งผู้ดูแลเริ่มต้นได้หลายแถวในครั้งเดียว"
+        subtitle="กรอกรหัส (A-Z, 0-9, _) ชื่อไทย หมวดหมู่ และตำแหน่งผู้ดูแลเริ่มต้นได้หลายแถวในครั้งเดียว"
         icon="fa-layer-group"
         size="lg"
         footer={

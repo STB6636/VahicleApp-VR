@@ -24,11 +24,21 @@ function getCurrentActor(): { userId: string | null; actorName: string } {
   };
 }
 
-function translatePgError(err: { code?: string; message?: string }, fallback: string): string {
+export const VEHICLE_TYPE_CODE_REGEX = /^[A-Z0-9][A-Z0-9_]{0,29}$/;
+
+export function isValidVehicleTypeCode(code: string): boolean {
+  return VEHICLE_TYPE_CODE_REGEX.test(code.trim().toUpperCase());
+}
+
+function translatePgError(err: { code?: string; message?: string; details?: string }, fallback: string): string {
   if (err?.code === '23503') {
     return 'ไม่สามารถลบรายการนี้ได้ เนื่องจากมียานพาหนะใช้งานประเภทนี้อยู่ — แนะนำให้กดปิดใช้งานแทน';
   }
   if (err?.code === '23505') {
+    const combined = `${err.message || ''} ${err.details || ''}`.toLowerCase();
+    if (combined.includes('uq_vehicle_types_single_default')) {
+      return 'ระบบอนุญาตให้มีประเภทยานพาหนะเริ่มต้นได้เพียง 1 รายการ กรุณาลองใหม่อีกครั้ง';
+    }
     return 'รหัสประเภทยานพาหนะ (Code) นี้มีอยู่ในระบบแล้ว กรุณาใช้รหัสอื่น';
   }
   return err?.message || fallback;
@@ -87,18 +97,44 @@ export const vehicleService = {
   },
 
   async saveVehicleType(input: VehicleTypeUpsertInput): Promise<VehicleTypeRow> {
-    const normalizedCode = input.code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+    const normalizedCode = input.code.trim().toUpperCase();
     const normalizedName = input.name_th.trim();
     if (!normalizedCode || !normalizedName) {
       throw new Error('กรุณาระบุรหัส (Code) และชื่อประเภทยานพาหนะ (ภาษาไทย)');
     }
-
-    if (input.is_default) {
-      await supabase
-        .from('vehicle_types')
-        .update({ is_default: false })
-        .eq('is_default', true);
+    if (!VEHICLE_TYPE_CODE_REGEX.test(normalizedCode)) {
+      throw new Error('รหัสประเภท (Code) ต้องเป็นภาษาอังกฤษพิมพ์ใหญ่ ตัวเลข หรือ _ เท่านั้น (1-30 ตัวอักษร เช่น CAR, VAN, SPEED_BOAT)');
     }
+    if (input.is_default && input.is_active === false) {
+      throw new Error('ไม่สามารถตั้งประเภทยานพาหนะที่ปิดใช้งานเป็นค่าเริ่มต้นได้');
+    }
+
+    // Track previous default so we can safely restore it if the subsequent insert/update fails
+    let prevDefaultId: string | null = null;
+    if (input.is_default) {
+      const { data: currentDef } = await supabase
+        .from('vehicle_types')
+        .select('id')
+        .eq('is_default', true)
+        .maybeSingle();
+      prevDefaultId = (currentDef as { id?: string } | null)?.id ?? null;
+
+      if (prevDefaultId && prevDefaultId !== input.id) {
+        const { error: clearErr } = await supabase
+          .from('vehicle_types')
+          .update({ is_default: false })
+          .eq('id', prevDefaultId);
+        if (clearErr) {
+          throw new Error(translatePgError(clearErr, 'ไม่สามารถเปลี่ยนค่าเริ่มต้นเดิมได้'));
+        }
+      }
+    }
+
+    const restorePrevDefault = async () => {
+      if (prevDefaultId && prevDefaultId !== input.id) {
+        await supabase.from('vehicle_types').update({ is_default: true }).eq('id', prevDefaultId);
+      }
+    };
 
     const rowPayload = {
       code: normalizedCode,
@@ -118,7 +154,10 @@ export const vehicleService = {
         .eq('id', input.id)
         .select('*')
         .single();
-      if (error) throw new Error(translatePgError(error, 'ไม่สามารถแก้ไขประเภทยานพาหนะได้'));
+      if (error) {
+        await restorePrevDefault();
+        throw new Error(translatePgError(error, 'ไม่สามารถแก้ไขประเภทยานพาหนะได้'));
+      }
       const saved = data as VehicleTypeRow;
       await writeAuditLog('UPDATE_VEHICLE_TYPE', 'vehicle_types', saved.id, {
         code: saved.code,
@@ -145,7 +184,10 @@ export const vehicleService = {
       })
       .select('*')
       .single();
-    if (error) throw new Error(translatePgError(error, 'ไม่สามารถเพิ่มประเภทยานพาหนะได้'));
+    if (error) {
+      await restorePrevDefault();
+      throw new Error(translatePgError(error, 'ไม่สามารถเพิ่มประเภทยานพาหนะได้'));
+    }
     const saved = data as VehicleTypeRow;
     await writeAuditLog('CREATE_VEHICLE_TYPE', 'vehicle_types', saved.id, {
       code: saved.code,
@@ -156,9 +198,25 @@ export const vehicleService = {
   },
 
   async saveVehicleTypesBatch(items: VehicleTypeUpsertInput[]): Promise<VehicleTypeRow[]> {
-    const valid = items.filter((i) => i.code.trim() && i.name_th.trim());
+    const valid = items.filter((i) => i.code.trim() || i.name_th.trim());
     if (valid.length === 0) {
       throw new Error('กรุณากรอกข้อมูลประเภทยานพาหนะอย่างน้อย 1 รายการ');
+    }
+
+    const seenCodes = new Set<string>();
+    for (let i = 0; i < valid.length; i++) {
+      const code = valid[i].code.trim().toUpperCase();
+      const name = valid[i].name_th.trim();
+      if (!code || !name) {
+        throw new Error(`แถวที่ ${i + 1}: กรุณากรอกให้ครบทั้งรหัส (Code) และชื่อภาษาไทย`);
+      }
+      if (!VEHICLE_TYPE_CODE_REGEX.test(code)) {
+        throw new Error(`แถวที่ ${i + 1}: รหัส "${code}" ไม่ถูกต้อง (ใช้ A-Z, 0-9, _ เท่านั้น)`);
+      }
+      if (seenCodes.has(code)) {
+        throw new Error(`พบรหัสซ้ำกันในชุดรายการ: "${code}"`);
+      }
+      seenCodes.add(code);
     }
 
     const { data: existing } = await supabase
@@ -169,7 +227,7 @@ export const vehicleService = {
     let nextOrder = Number((existing?.[0] as { sort_order?: number } | undefined)?.sort_order ?? 0) + 1;
 
     const rows = valid.map((item) => ({
-      code: item.code.trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_'),
+      code: item.code.trim().toUpperCase(),
       name_th: item.name_th.trim(),
       is_vessel: Boolean(item.is_vessel),
       default_caretaker_position: item.default_caretaker_position?.trim() || null,
@@ -215,17 +273,31 @@ export const vehicleService = {
   },
 
   async setDefaultVehicleType(id: string): Promise<void> {
-    const { error: clearErr } = await supabase
+    const { data: currentDef } = await supabase
       .from('vehicle_types')
-      .update({ is_default: false })
-      .eq('is_default', true);
-    if (clearErr) throw new Error(clearErr.message);
+      .select('id')
+      .eq('is_default', true)
+      .maybeSingle();
+    const prevDefaultId = (currentDef as { id?: string } | null)?.id ?? null;
+
+    if (prevDefaultId && prevDefaultId !== id) {
+      const { error: clearErr } = await supabase
+        .from('vehicle_types')
+        .update({ is_default: false })
+        .eq('id', prevDefaultId);
+      if (clearErr) throw new Error(translatePgError(clearErr, 'ไม่สามารถยกเลิกค่าเริ่มต้นเดิมได้'));
+    }
 
     const { error } = await supabase
       .from('vehicle_types')
       .update({ is_default: true, is_active: true })
       .eq('id', id);
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (prevDefaultId && prevDefaultId !== id) {
+        await supabase.from('vehicle_types').update({ is_default: true }).eq('id', prevDefaultId);
+      }
+      throw new Error(translatePgError(error, 'ไม่สามารถตั้งค่าเริ่มต้นได้'));
+    }
     await writeAuditLog('SET_DEFAULT_VEHICLE_TYPE', 'vehicle_types', id, {});
   },
 

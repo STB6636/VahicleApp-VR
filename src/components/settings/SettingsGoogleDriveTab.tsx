@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import Swal from 'sweetalert2';
 import { vehicleService } from '@/services/vehicleService';
-import { driveBridgeService, isValidGasExecUrl } from '@/services/driveBridgeService';
+import {
+  driveBridgeService,
+  extractGoogleDriveId,
+  isValidGasExecUrl,
+} from '@/services/driveBridgeService';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { escapeHtml } from '@/lib/htmlUtils';
 import { useUiStore } from '@/stores/useUiStore';
@@ -23,21 +27,21 @@ const DRIVE_KEYS = [
     key: 'gas_drive_bridge_url',
     label: 'ลิงก์ Google Apps Script Web App (ลงท้ายด้วย /exec)',
     placeholder: 'https://script.google.com/macros/s/AKfycb.../exec',
-    hint: 'รองรับทั้ง Web App (/exec) ของ Portal SSO-VR (DriveStorageBridge v2.7.0+) และ docs/gas-drive-bridge/Code.gs v2.0',
+    hint: 'รองรับทั้ง docs/gas-drive-bridge/Code.gs v2.1.0 (Deploy แยก) และ Portal SSO-VR DriveStorageBridge.gs v2.8.0 (ใช้ร่วมกัน)',
     isScriptUrl: true,
   },
   {
     key: 'activity_folder_id',
     label: 'โฟลเดอร์เก็บไฟล์หลักฐานต่อภาษี / ซ่อมบำรุง (Google Drive Folder URL หรือ ID)',
     placeholder: 'https://drive.google.com/drive/folders/... หรือวาง Folder ID',
-    hint: 'ใช้เก็บไฟล์แนบจากการบันทึกกิจกรรมต่ออายุภาษีและแจ้งซ่อมบำรุง',
+    hint: 'จัดเก็บแบบซับโฟลเดอร์ 2 ชั้น: ชั้นที่ 1 = ทะเบียนรถ / หมายเลขใบอนุญาต → ชั้นที่ 2 = วันเดือนปีที่บันทึก (DD-MM-พ.ศ.)',
     isScriptUrl: false,
   },
   {
     key: 'vessel_license_folder_id',
     label: 'โฟลเดอร์เก็บใบอนุญาตใช้เรือราชการ (Google Drive Folder URL หรือ ID)',
     placeholder: 'https://drive.google.com/drive/folders/... หรือวาง Folder ID',
-    hint: 'ใช้เก็บไฟล์ใบอนุญาตใช้เรือราชการ (สร้างโฟลเดอร์ย่อยตามรหัส VHxxxx อัตโนมัติ)',
+    hint: 'จัดเก็บแบบซับโฟลเดอร์ 2 ชั้น: ชั้นที่ 1 = หมายเลขใบอนุญาตใช้เรือ (หรือชื่อเรือ) → ชั้นที่ 2 = วันเดือนปีที่บันทึก (DD-MM-พ.ศ.)',
     isScriptUrl: false,
   },
 ] as const;
@@ -53,6 +57,8 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
   });
   const [verifyStates, setVerifyStates] = useState<Record<string, VerifyState>>({});
   const [saving, setSaving] = useState(false);
+  const [testingAll, setTestingAll] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const savedMap = useMemo(() => {
     const m: Record<string, string> = {};
@@ -68,22 +74,34 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
       ),
     [draft, savedMap]
   );
+  const hasDirtyRef = useRef(false);
+  hasDirtyRef.current = dirtyKeys.length > 0;
 
   useEffect(() => {
     if (settingsRows.length === 0) return;
-    if (hydratedRef.current && dirtyKeys.length > 0) return;
+    if (hydratedRef.current && hasDirtyRef.current) return;
     hydratedRef.current = true;
-    setDraft({
+    const nextDraft = {
       gas_drive_bridge_url: savedMap.gas_drive_bridge_url ?? '',
       activity_folder_id: savedMap.activity_folder_id ?? '',
       vessel_license_folder_id: savedMap.vessel_license_folder_id ?? '',
+    };
+    setDraft((prev) => {
+      if (
+        prev.gas_drive_bridge_url === nextDraft.gas_drive_bridge_url &&
+        prev.activity_folder_id === nextDraft.activity_folder_id &&
+        prev.vessel_license_folder_id === nextDraft.vessel_license_folder_id
+      ) {
+        return prev;
+      }
+      return nextDraft;
     });
-  }, [settingsRows, savedMap, dirtyKeys.length]);
+  }, [settingsRows, savedMap]);
 
   const scriptUrl = (draft.gas_drive_bridge_url ?? '').trim();
   const scriptFormatValid = !scriptUrl || isValidGasExecUrl(scriptUrl);
 
-  const handleVerifyKey = async (key: string) => {
+  const runVerifyKey = async (key: string, silent = false): Promise<boolean> => {
     const val = (draft[key] ?? '').trim();
     setVerifyStates((prev) => ({ ...prev, [key]: { status: 'testing' } }));
     const res =
@@ -102,7 +120,51 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
         verifiedValue: res.ok ? val : undefined,
       },
     }));
-    showToast(res.message, res.ok ? 'success' : 'error');
+    if (!silent) {
+      showToast(res.message, res.ok ? 'success' : 'error');
+    }
+    return res.ok;
+  };
+
+  const handleTestAll = async () => {
+    if (!scriptUrl) {
+      showToast('กรุณากรอกลิงก์ Google Apps Script Web App (/exec) ก่อนทดสอบ', 'warning');
+      return;
+    }
+    setTestingAll(true);
+    try {
+      const pingOk = await runVerifyKey('gas_drive_bridge_url', true);
+      if (!pingOk) {
+        showToast('เชื่อมต่อ GAS Web App ไม่สำเร็จ กรุณาตรวจสอบคำแนะนำด้านล่างช่องกรอก', 'error');
+        return;
+      }
+      const folderKeys = ['activity_folder_id', 'vessel_license_folder_id'].filter(
+        (k) => (draft[k] ?? '').trim().length > 0
+      );
+      let allFoldersOk = true;
+      for (const fk of folderKeys) {
+        const ok = await runVerifyKey(fk, true);
+        if (!ok) allFoldersOk = false;
+      }
+      showToast(
+        allFoldersOk
+          ? `ทดสอบเชื่อมต่อสำเร็จครบทั้งหมด (${1 + folderKeys.length} รายการ)`
+          : 'GAS Web App เชื่อมต่อได้ แต่มีโฟลเดอร์บางรายการที่ตรวจสอบไม่ผ่าน',
+        allFoldersOk ? 'success' : 'warning'
+      );
+    } finally {
+      setTestingAll(false);
+    }
+  };
+
+  const handleDiscard = () => {
+    setDraft({
+      gas_drive_bridge_url: savedMap.gas_drive_bridge_url ?? '',
+      activity_folder_id: savedMap.activity_folder_id ?? '',
+      vessel_license_folder_id: savedMap.vessel_license_folder_id ?? '',
+    });
+    setVerifyStates({});
+    showToast('ยกเลิกการแก้ไขและคืนค่าเดิมแล้ว', 'info');
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -125,15 +187,23 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
       return;
     }
 
-    // Pre-Save Verification Guard (mirrors Portal SSO SettingsGoogleDriveTab & Ex Project)
-    for (const key of dirtyKeys) {
+    // Require verification for every dirty non-empty key, AND if script URL changed,
+    // also require re-verifying any non-empty folders so the new script is proven to access them!
+    const scriptChanged = dirtyKeys.includes('gas_drive_bridge_url') && Boolean(scriptUrl);
+    const keysNeedingVerify = new Set<string>(dirtyKeys);
+    if (scriptChanged) {
+      if (actFolder) keysNeedingVerify.add('activity_folder_id');
+      if (vesselFolder) keysNeedingVerify.add('vessel_license_folder_id');
+    }
+
+    for (const key of keysNeedingVerify) {
       const val = (draft[key] ?? '').trim();
-      if (!val) continue; // Allow clearing a value intentionally
+      if (!val) continue; // Allow intentionally clearing a value
       const vState = verifyStates[key];
       if (vState?.status !== 'ok' || vState.verifiedValue !== val) {
         const meta = DRIVE_KEYS.find((k) => k.key === key);
         showToast(
-          `กรุณากดปุ่มทดสอบ "${meta?.isScriptUrl ? 'ตรวจสอบการเชื่อมต่อ' : 'ตรวจสอบโฟลเดอร์'}" ให้ผ่านก่อนบันทึก (${meta?.label})`,
+          `กรุณากดปุ่ม "${meta?.isScriptUrl ? 'ตรวจสอบการเชื่อมต่อ' : 'ตรวจสอบโฟลเดอร์'}" ให้ผ่านก่อนบันทึก (${meta?.label})`,
           'warning'
         );
         return;
@@ -176,9 +246,15 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
           setting_group: 'storage',
         }))
       );
+      setDraft({
+        gas_drive_bridge_url: (draft.gas_drive_bridge_url ?? '').trim(),
+        activity_folder_id: (draft.activity_folder_id ?? '').trim(),
+        vessel_license_folder_id: (draft.vessel_license_folder_id ?? '').trim(),
+      });
       showToast('บันทึกตั้งค่า Google Drive Bridge เรียบร้อยแล้ว', 'success');
       await Promise.all([
         qc.invalidateQueries({ queryKey: QUERY_KEYS.settings }),
+        qc.invalidateQueries({ queryKey: QUERY_KEYS.schemaHealth }),
         qc.invalidateQueries({ queryKey: QUERY_KEYS.auditLogs }),
       ]);
     } catch (err) {
@@ -207,10 +283,13 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
       );
     }
     if (st?.status === 'error') {
+      const formatBad = isScriptUrl
+        ? Boolean(trimmed && !isValidGasExecUrl(trimmed))
+        : Boolean(trimmed && !extractGoogleDriveId(trimmed));
       return (
         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300">
           <i className="fa-solid fa-circle-xmark mr-1" />
-          ลิงก์ไม่ถูกต้อง
+          {formatBad ? 'รูปแบบลิงก์ไม่ถูกต้อง' : 'เชื่อมต่อไม่สำเร็จ'}
         </span>
       );
     }
@@ -228,6 +307,13 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
         </span>
       );
     }
+    if (!isScriptUrl && !extractGoogleDriveId(trimmed)) {
+      return (
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-300">
+          ไม่พบ Folder ID
+        </span>
+      );
+    }
     return (
       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">
         กรอกค่าแล้ว (รอยืนยัน)
@@ -237,24 +323,67 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
 
   return (
     <form onSubmit={handleSave} className="space-y-5">
-      <div className="rounded-2xl bg-sky-50/70 dark:bg-sky-950/25 border border-sky-200 dark:border-sky-900/60 p-4 text-xs text-sky-900 dark:text-sky-200 space-y-1.5">
-        <p className="font-extrabold flex items-center gap-2">
-          <i className="fa-brands fa-google-drive text-sm" />
-          มาตรฐานการเชื่อมต่อ Google Drive Bridge (รองรับ Portal SSO-VR &amp; Vehicle App)
-        </p>
+      <div className="rounded-2xl bg-sky-50/70 dark:bg-sky-950/25 border border-sky-200 dark:border-sky-900/60 p-4 text-xs text-sky-900 dark:text-sky-200 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-extrabold flex items-center gap-2">
+            <i className="fa-brands fa-google-drive text-sm" />
+            มาตรฐานการเชื่อมต่อ Google Drive Bridge &amp; ซับโฟลเดอร์ 2 ชั้น
+          </p>
+          <button
+            type="button"
+            onClick={() => setGuideOpen((prev) => !prev)}
+            className="text-[11px] font-bold text-sky-700 dark:text-sky-300 hover:underline"
+          >
+            <i className={`fa-solid fa-chevron-${guideOpen ? 'up' : 'down'} mr-1`} />
+            {guideOpen ? 'ซ่อนวิธี Deploy GAS' : 'ดูวิธี Deploy & แก้ Failed to fetch'}
+          </button>
+        </div>
+
         <p className="leading-relaxed opacity-90">
-          1. วางลิงก์ Web App จาก Google Apps Script ที่ลงท้ายด้วย <code>/exec</code> แล้วกด{' '}
-          <strong>ตรวจสอบการเชื่อมต่อ</strong>
-          <br />
-          2. วางลิงก์หรือ Folder ID ของ Google Drive ทั้ง 2 โฟลเดอร์ แล้วกด{' '}
-          <strong>ตรวจสอบโฟลเดอร์</strong> ให้ผ่านก่อนกดบันทึก (ระบบบังคับตรวจสอบลิงก์ก่อนบันทึกเสมอเพื่อป้องกันการอัปโหลดล้มเหลว)
+          โครงสร้างจัดเก็บไฟล์อัตโนมัติ:{' '}
+          <code>Root Folder</code> → <strong>ชั้นที่ 1: ทะเบียนรถ / หมายเลขใบอนุญาต</strong> →{' '}
+          <strong>ชั้นที่ 2: วันเดือนปีที่บันทึกข้อมูล (DD-MM-พ.ศ. เวลาไทย)</strong> → <code>ไฟล์แนบ</code>
         </p>
+
+        {guideOpen && (
+          <div className="mt-2 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-sky-200/80 dark:border-sky-800/60 p-3 space-y-1.5 text-[11px] leading-relaxed">
+            <p className="font-bold text-slate-800 dark:text-white">
+              ขั้นตอน Deploy Google Apps Script ให้เชื่อมต่อได้ 100% (ไม่ติด CORS / Failed to fetch):
+            </p>
+            <ol className="list-decimal pl-4 space-y-1 text-slate-700 dark:text-slate-300">
+              <li>
+                นำโค้ดล่าสุดจาก <code>docs/gas-drive-bridge/Code.gs</code> (v2.1.0) หรือ{' '}
+                <code>Portal SSO-VR/gas/DriveStorageBridge.gs</code> (v2.8.0) ไปวางใน Apps Script Editor แล้วบันทึก
+              </li>
+              <li>
+                เลือก <strong>Deploy → Manage deployments → Edit → New version</strong> (หรือ New deployment → Web app)
+              </li>
+              <li>
+                ตั้ง <strong>Execute as: Me</strong> และ <strong>Who has access: Anyone (ทุกคน)</strong> แล้วกด Authorize สิทธิ์ DriveApp
+              </li>
+              <li>
+                คัดลอก URL ที่ลงท้ายด้วย <code>/exec</code> มาวางในช่องแรกแล้วกด <strong>ทดสอบทั้งหมด</strong>
+              </li>
+            </ol>
+          </div>
+        )}
       </div>
 
       <section className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] overflow-hidden">
-        <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#163024] border-b border-slate-200/80 dark:border-[#244737] flex items-center gap-2 text-sm font-extrabold text-[#00744B] dark:text-emerald-300">
-          <i className="fa-solid fa-hard-drive" />
-          <span>Google Drive Bridge &amp; โฟลเดอร์จัดเก็บเอกสาร</span>
+        <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#163024] border-b border-slate-200/80 dark:border-[#244737] flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-sm font-extrabold text-[#00744B] dark:text-emerald-300">
+            <i className="fa-solid fa-hard-drive" />
+            <span>Google Drive Bridge &amp; โฟลเดอร์จัดเก็บเอกสาร</span>
+          </span>
+          <button
+            type="button"
+            disabled={testingAll || !scriptUrl}
+            onClick={() => void handleTestAll()}
+            className="bma-btn-outline text-xs py-1.5"
+          >
+            <i className={`fa-solid ${testingAll ? 'fa-spinner fa-spin' : 'fa-bolt'}`} />
+            <span>{testingAll ? 'กำลังทดสอบ...' : 'ทดสอบทั้งหมด'}</span>
+          </button>
         </div>
 
         <div className="p-5 space-y-5">
@@ -288,7 +417,16 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
                     onChange={(e) => {
                       const next = e.target.value;
                       setDraft((prev) => ({ ...prev, [item.key]: next }));
-                      setVerifyStates((prev) => ({ ...prev, [item.key]: { status: 'idle' } }));
+                      if (item.isScriptUrl) {
+                        // Editing the GAS URL invalidates verification of BOTH folders too
+                        setVerifyStates({
+                          gas_drive_bridge_url: { status: 'idle' },
+                          activity_folder_id: { status: 'idle' },
+                          vessel_license_folder_id: { status: 'idle' },
+                        });
+                      } else {
+                        setVerifyStates((prev) => ({ ...prev, [item.key]: { status: 'idle' } }));
+                      }
                     }}
                     placeholder={item.placeholder}
                     className={`bma-input flex-1 font-mono text-xs ${
@@ -299,8 +437,8 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
                   />
                   <button
                     type="button"
-                    disabled={state?.status === 'testing' || !val.trim()}
-                    onClick={() => void handleVerifyKey(item.key)}
+                    disabled={state?.status === 'testing' || testingAll || !val.trim()}
+                    onClick={() => void runVerifyKey(item.key)}
                     className="bma-btn-outline text-xs shrink-0"
                   >
                     <i
@@ -322,7 +460,7 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
 
                 {state?.message && (
                   <p
-                    className={`text-[11px] font-semibold ${
+                    className={`text-[11px] font-semibold leading-relaxed ${
                       state.status === 'ok'
                         ? 'text-emerald-700 dark:text-emerald-400'
                         : 'text-rose-600 dark:text-rose-400'
@@ -337,11 +475,22 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
         </div>
       </section>
 
-      <div className="flex items-center justify-end gap-3">
+      <div className="flex flex-wrap items-center justify-end gap-3">
         {dirtyKeys.length > 0 && (
-          <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
-            มีรายการที่ยังไม่ได้บันทึก {dirtyKeys.length} รายการ
-          </span>
+          <>
+            <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
+              มีรายการที่ยังไม่ได้บันทึก {dirtyKeys.length} รายการ
+            </span>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleDiscard}
+              className="bma-btn-outline text-xs"
+            >
+              <i className="fa-solid fa-rotate-left" />
+              <span>ยกเลิกการแก้ไข</span>
+            </button>
+          </>
         )}
         <button
           type="submit"

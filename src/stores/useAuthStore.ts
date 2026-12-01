@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type {
+  PortalAdminScope,
   PortalAppPermission,
   PortalPersonnelSummary,
   PortalSsoUser,
@@ -106,6 +107,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 }));
 
+export function resolveEffectiveVehicleAdminScope(
+  user: PortalSsoUser | null,
+  perm: PortalAppPermission | null
+): PortalAdminScope | null {
+  return perm?.admin_scope ?? user?.admin_scope ?? null;
+}
+
 export function isVehicleSuperAdmin(user: PortalSsoUser | null, perm: PortalAppPermission | null): boolean {
   const code = String(perm?.role_code || '').toUpperCase();
   return (
@@ -117,21 +125,24 @@ export function isVehicleSuperAdmin(user: PortalSsoUser | null, perm: PortalAppP
 }
 
 export function isVehicleAdminOrAbove(user: PortalSsoUser | null, perm: PortalAppPermission | null): boolean {
-  const code = String(perm?.role_code || '').toUpperCase();
-  return (
-    isVehicleSuperAdmin(user, perm) ||
-    user?.role === 'ADMIN' ||
-    (perm?.hierarchy_level ?? 0) >= 50 ||
-    code === 'ADMIN' ||
-    code === 'FLEET_ADMIN'
-  );
+  if (isVehicleSuperAdmin(user, perm)) return true;
+  if (perm) {
+    const code = String(perm.role_code || '').toUpperCase();
+    return (
+      (perm.hierarchy_level ?? 0) >= 50 ||
+      code === 'ADMIN' ||
+      code === 'FLEET_ADMIN'
+    );
+  }
+  return user?.role === 'ADMIN';
 }
 
 export function getVehicleRoleLabel(user: PortalSsoUser | null, perm: PortalAppPermission | null): string {
   if (isVehicleSuperAdmin(user, perm)) return 'SuperAdmin';
   if (isVehicleAdminOrAbove(user, perm)) {
-    if (user?.admin_scope?.scope_level_no === 2) return 'Admin (สำนักงาน/กอง)';
-    if (user?.admin_scope?.scope_level_no === 3) return 'Admin (ส่วน/ฝ่าย)';
+    const effectiveScope = resolveEffectiveVehicleAdminScope(user, perm);
+    if (effectiveScope?.scope_level_no === 2) return 'Admin (สำนักงาน/กอง)';
+    if (effectiveScope?.scope_level_no === 3) return 'Admin (ส่วน/ฝ่าย)';
     return 'Admin';
   }
   return 'User';
@@ -145,16 +156,17 @@ export function getAdminScopeSummary(
   if (isVehicleSuperAdmin(user, perm)) {
     return { levelLabel: 'มุมมองทุกส่วนราชการ', orgName: 'ทั้งหน่วยงาน', isUnassignedAdmin: false };
   }
-  if (user?.role === 'ADMIN') {
-    if (user.admin_scope) {
+  if (isVehicleAdminOrAbove(user, perm)) {
+    const effectiveScope = resolveEffectiveVehicleAdminScope(user, perm);
+    if (effectiveScope) {
       const levelLabel =
-        user.admin_scope.scope_level_no === 2 ? 'มุมมองสำนักงาน/กอง (Lv2)' : 'มุมมองส่วน/ฝ่าย (Lv3)';
-      const orgName = user.admin_scope.org_unit_name || fallbackOrgName || 'ตามขอบเขตที่ได้รับมอบหมาย';
+        effectiveScope.scope_level_no === 2 ? 'มุมมองสำนักงาน/กอง (Lv2)' : 'มุมมองส่วน/ฝ่าย (Lv3)';
+      const orgName = effectiveScope.org_unit_name || fallbackOrgName || 'ตามขอบเขตที่ได้รับมอบหมาย';
       return { levelLabel, orgName, isUnassignedAdmin: false };
     }
     return {
       levelLabel: 'ยังไม่ได้กำหนดขอบเขต Admin',
-      orgName: 'กรุณาติดต่อผู้ดูแลระบบ Portal SSO เพื่อกำหนดขอบเขตสังกัด',
+      orgName: 'กรุณาติดต่อผู้ดูแลระบบ Portal SSO เพื่อกำหนดขอบเขตสังกัดของแอปยานพาหนะ',
       isUnassignedAdmin: true,
     };
   }

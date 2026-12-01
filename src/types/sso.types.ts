@@ -4,6 +4,7 @@ export interface PortalAppPermission {
   role_code: string;
   role_name_th: string;
   hierarchy_level: number;
+  admin_scope?: PortalAdminScope | null;
 }
 
 export interface PortalPersonnelSummary {

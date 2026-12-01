@@ -1,5 +1,8 @@
 import { supabase } from '@/lib/supabaseClient';
 import { createPortalClient } from '@/lib/portalClient';
+import { PortalApiError } from '@/lib/portal-sso-sdk';
+import { useAuthStore } from '@/stores/useAuthStore';
+import { SESSION_REVOKED_MESSAGE } from '@/services/ssoAuthService';
 import type {
   PortalOrgUnitLevelRow,
   PortalOrgUnitRow,
@@ -79,44 +82,90 @@ export function normalizePortalOrgUnits(
   });
 }
 
+let refreshInFlight: Promise<string | null> | null = null;
+
+async function refreshSessionSingleFlight(): Promise<string | null> {
+  if (!refreshInFlight) {
+    refreshInFlight = supabase.auth
+      .refreshSession()
+      .then(({ data, error }) => (error ? null : data.session?.access_token ?? null))
+      .catch(() => null)
+      .finally(() => {
+        refreshInFlight = null;
+      });
+  }
+  return refreshInFlight;
+}
+
 async function getSessionAccessToken(): Promise<string> {
   const { data } = await supabase.auth.getSession();
   return data.session?.access_token ?? '';
 }
 
+async function withPortalAuthRetry<T>(
+  runner: (token: string) => Promise<T>,
+  emptyValue: T
+): Promise<T> {
+  const token = await getSessionAccessToken();
+  if (!token) return emptyValue;
+
+  try {
+    return await runner(token);
+  } catch (err) {
+    if (!(err instanceof PortalApiError) || err.status !== 401) {
+      throw err;
+    }
+
+    const refreshedToken = await refreshSessionSingleFlight();
+    if (refreshedToken && refreshedToken !== token) {
+      try {
+        return await runner(refreshedToken);
+      } catch (retryErr) {
+        if (!(retryErr instanceof PortalApiError) || retryErr.status !== 401) {
+          throw retryErr;
+        }
+      }
+    }
+
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+    useAuthStore.getState().setBlocked('SESSION_EXPIRED', SESSION_REVOKED_MESSAGE);
+    throw err;
+  }
+}
+
 export const portalDirectoryService = {
   async listOrgUnits(): Promise<PortalOrgUnitRow[]> {
-    const token = await getSessionAccessToken();
-    if (!token) return [];
-    const client = createPortalClient(token);
-    const res = (await client.getOrgUnits()) as RawOrgUnitsApiResponse;
-    return normalizePortalOrgUnits(res);
+    return withPortalAuthRetry(async (token) => {
+      const client = createPortalClient(token);
+      const res = (await client.getOrgUnits()) as RawOrgUnitsApiResponse;
+      return normalizePortalOrgUnits(res);
+    }, []);
   },
 
   async listPersonnel(): Promise<PortalPersonnelDirectoryRow[]> {
-    const token = await getSessionAccessToken();
-    if (!token) return [];
-    const client = createPortalClient(token);
-    const res = (await client.getPersonnel()) as {
-      success?: boolean;
-      data?: PortalPersonnelDirectoryRow[];
-    };
-    return Array.isArray(res?.data) ? res.data : [];
+    return withPortalAuthRetry(async (token) => {
+      const client = createPortalClient(token);
+      const res = (await client.getPersonnel()) as {
+        success?: boolean;
+        data?: PortalPersonnelDirectoryRow[];
+      };
+      return Array.isArray(res?.data) ? res.data : [];
+    }, []);
   },
 
   async listPositionNames(): Promise<string[]> {
-    const token = await getSessionAccessToken();
-    if (!token) return [];
     try {
-      const client = createPortalClient(token);
-      const res = (await client.getPositions()) as {
-        success?: boolean;
-        positions?: Array<{ name_th?: string; is_active?: boolean }>;
-      };
-      const names = (res?.positions ?? [])
-        .filter((p) => p?.name_th && p.is_active !== false)
-        .map((p) => String(p.name_th).trim());
-      return Array.from(new Set(names)).sort((a, b) => a.localeCompare(b, 'th'));
+      return await withPortalAuthRetry(async (token) => {
+        const client = createPortalClient(token);
+        const res = (await client.getPositions()) as {
+          success?: boolean;
+          positions?: Array<{ name_th?: string; is_active?: boolean }>;
+        };
+        const names = (res?.positions ?? [])
+          .filter((p) => p?.name_th && p.is_active !== false)
+          .map((p) => String(p.name_th).trim());
+        return Array.from(new Set(names)).sort((a, b) => a.localeCompare(b, 'th'));
+      }, []);
     } catch {
       return [];
     }

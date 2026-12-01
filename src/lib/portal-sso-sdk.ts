@@ -10,6 +10,17 @@ export interface PortalSsoSdkOptions {
   accessToken?: string;
 }
 
+export class PortalApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'PortalApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
 export class PortalSsoClient {
   private readonly baseUrl: string;
   private readonly appCode?: string;
@@ -40,7 +51,11 @@ export class PortalSsoClient {
     const res = await fetch(`${this.baseUrl}${path}`, init);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data?.message || `Portal API error (${res.status})`);
+      throw new PortalApiError(
+        data?.message || `Portal API error (${res.status})`,
+        res.status,
+        typeof data?.code === 'string' ? data.code : undefined
+      );
     }
     return data as T;
   }

@@ -1,9 +1,12 @@
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient';
 import { createPortalClient } from '@/lib/portalClient';
+import { PortalApiError } from '@/lib/portal-sso-sdk';
 import {
   hasPortalHandshakeFlag,
   isVehicleAdminOrAbove,
+  isVehicleSuperAdmin,
   markPortalHandshakeFlag,
+  resolveEffectiveVehicleAdminScope,
   useAuthStore,
   type PortalBlockReason,
 } from '@/stores/useAuthStore';
@@ -11,6 +14,9 @@ import type { PortalMeResponse, PortalSsoExchangeResponse } from '@/types/sso.ty
 
 export const USER_ROLE_CLOSED_MESSAGE =
   'บัญชีระดับผู้ใช้งานทั่วไป (User) ยังไม่เปิดให้เข้าใช้งานระบบยานพาหนะราชการในขณะนี้ (เปิดเฉพาะระดับ SuperAdmin และ Admin สำนักงาน/กอง หรือ ส่วน/ฝ่าย) กรุณากลับไปยัง Portal SSO-VR';
+
+export const SESSION_REVOKED_MESSAGE =
+  'เซสชันการเข้าสู่ระบบหมดอายุหรือถูกยกเลิกแล้ว กรุณากลับไปเข้าสู่ระบบและเปิดแอปใหม่ผ่าน Portal SSO-VR';
 
 export class PortalAuthBlockedError extends Error {
   readonly reason: PortalBlockReason;
@@ -68,8 +74,12 @@ export async function exchangeSsoTokenAndSignIn(ssoToken: string): Promise<Porta
   let finalPersonnel = res.personnel ?? null;
   let finalPermission = res.app_permission ?? null;
 
-  // Defensively enrich `admin_scope` (with org_unit_name & parent_office_id) via /me if missing
-  if (finalUser.role === 'ADMIN' && !finalUser.admin_scope) {
+  // Defensively enrich per-app `admin_scope` (with org_unit_name & parent_office_id) via /me if missing
+  if (
+    isVehicleAdminOrAbove(finalUser, finalPermission) &&
+    !isVehicleSuperAdmin(finalUser, finalPermission) &&
+    !resolveEffectiveVehicleAdminScope(finalUser, finalPermission)
+  ) {
     try {
       const { data: sessData } = await supabase.auth.getSession();
       const accessToken = sessData.session?.access_token;
@@ -153,8 +163,21 @@ export async function verifyExistingPortalSession(): Promise<boolean> {
   }
 
   try {
-    const portalClient = createPortalClient(accessToken);
-    const me = (await portalClient.getMe()) as PortalMeResponse;
+    let me: PortalMeResponse;
+    try {
+      me = (await createPortalClient(accessToken).getMe()) as PortalMeResponse;
+    } catch (firstErr) {
+      const isAuthFailure = firstErr instanceof PortalApiError && firstErr.status === 401;
+      if (!isAuthFailure) throw firstErr;
+
+      // Single refresh attempt before expiring the session
+      const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+      const nextToken = refreshed.session?.access_token;
+      if (refreshErr || !nextToken || nextToken === accessToken) {
+        throw firstErr;
+      }
+      me = (await createPortalClient(nextToken).getMe()) as PortalMeResponse;
+    }
 
     if (!me?.success || !me.user) {
       throw new Error('ไม่สามารถตรวจสอบข้อมูลผู้ใช้งานจาก Portal SSO-VR ได้');
@@ -197,9 +220,16 @@ export async function verifyExistingPortalSession(): Promise<boolean> {
     return true;
   } catch (err) {
     await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+    const isUnauthorized =
+      err instanceof PortalApiError &&
+      (err.status === 401 || err.code === 'SESSION_REVOKED' || err.code === 'INVALID_OR_EXPIRED_TOKEN');
     store.setBlocked(
       'SESSION_EXPIRED',
-      err instanceof Error ? err.message : 'เซสชันไม่สามารถยืนยันกับ Portal SSO-VR ได้'
+      isUnauthorized
+        ? SESSION_REVOKED_MESSAGE
+        : err instanceof Error
+          ? err.message
+          : 'เซสชันไม่สามารถยืนยันกับ Portal SSO-VR ได้'
     );
     return false;
   }

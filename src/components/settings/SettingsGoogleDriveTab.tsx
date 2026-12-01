@@ -344,7 +344,7 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
         </p>
 
         {guideOpen && (
-          <div className="mt-2 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-sky-200/80 dark:border-sky-800/60 p-3 space-y-1.5 text-[11px] leading-relaxed">
+          <div className="mt-2 rounded-xl bg-white/80 dark:bg-[#1B1430]/70 border border-sky-200/80 dark:border-sky-800/60 p-3 space-y-1.5 text-[11px] leading-relaxed">
             <p className="font-bold text-slate-800 dark:text-white">
               ขั้นตอน Deploy Google Apps Script ให้เชื่อมต่อได้ 100% (ไม่ติด CORS / Failed to fetch):
             </p>
@@ -367,9 +367,9 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
         )}
       </div>
 
-      <section className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] overflow-hidden">
-        <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#163024] border-b border-slate-200/80 dark:border-[#244737] flex flex-wrap items-center justify-between gap-2">
-          <span className="flex items-center gap-2 text-sm font-extrabold text-[#00744B] dark:text-emerald-300">
+      <section className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] overflow-hidden">
+        <div className="px-5 py-3.5 bg-[#FAF8FF] dark:bg-[#251C42] border-b border-[#E4DCF5] dark:border-[#3B2D66] flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-sm font-extrabold text-[#6D28D9] dark:text-violet-300">
             <i className="fa-solid fa-hard-drive" />
             <span>Google Drive Bridge &amp; โฟลเดอร์จัดเก็บเอกสาร</span>
           </span>

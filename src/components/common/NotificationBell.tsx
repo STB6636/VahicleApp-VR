@@ -125,7 +125,7 @@ export function NotificationBell() {
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-label="แจ้งเตือนวันสิ้นอายุยานพาหนะ"
-        className="relative w-9 h-9 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center transition"
+        className="relative w-9 h-9 rounded-full border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42] hover:bg-violet-100/70 dark:hover:bg-[#3B2D66] text-slate-700 dark:text-slate-200 flex items-center justify-center transition"
       >
         <i className="fa-regular fa-bell text-sm" />
         {unreadCount > 0 && (
@@ -136,8 +136,8 @@ export function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200 dark:border-[#244737] shadow-2xl z-50 overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 dark:border-[#244737] flex items-center justify-between gap-2 bg-slate-50/80 dark:bg-[#163024]">
+        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] shadow-2xl z-50 overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#E4DCF5] dark:border-[#3B2D66] flex items-center justify-between gap-2 bg-[#FAF8FF] dark:bg-[#251C42]">
             <div>
               <p className="text-xs font-extrabold text-slate-800 dark:text-white">
                 แจ้งเตือนวันสิ้นอายุภาษี / ใบอนุญาต
@@ -151,14 +151,14 @@ export function NotificationBell() {
                 type="button"
                 disabled={markReadMutation.isPending}
                 onClick={() => markReadMutation.mutate(unreadItems.map((i) => i.refKey))}
-                className="text-[11px] font-bold text-[#00744B] dark:text-emerald-400 hover:underline shrink-0"
+                className="text-[11px] font-bold text-[#6D28D9] dark:text-violet-300 hover:underline shrink-0"
               >
                 อ่านทั้งหมด
               </button>
             )}
           </div>
 
-          <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-[#244737]">
+          <div className="max-h-80 overflow-y-auto divide-y divide-violet-100/70 dark:divide-[#3B2D66]">
             {items.length === 0 ? (
               <div className="py-10 px-4 text-center text-xs text-slate-400">
                 <i className="fa-solid fa-circle-check text-2xl text-emerald-500/60 mb-2 block" />
@@ -172,8 +172,8 @@ export function NotificationBell() {
                 return (
                   <div
                     key={item.refKey}
-                    className={`px-4 py-3 flex items-start gap-2.5 transition hover:bg-slate-50 dark:hover:bg-white/5 ${
-                      item.isRead ? 'opacity-65' : 'bg-emerald-50/35 dark:bg-emerald-950/20'
+                    className={`px-4 py-3 flex items-start gap-2.5 transition hover:bg-[#FAF8FF] dark:hover:bg-white/5 ${
+                      item.isRead ? 'opacity-65' : 'bg-violet-50/55 dark:bg-violet-950/30'
                     }`}
                   >
                     <span
@@ -214,7 +214,7 @@ export function NotificationBell() {
                           markReadMutation.mutate([item.refKey]);
                         }}
                         title="ทำเครื่องหมายว่าอ่านแล้ว"
-                        className="shrink-0 mt-0.5 px-2 py-1 rounded-lg border border-slate-200 dark:border-[#244737] text-[10px] font-bold text-slate-500 hover:text-emerald-700 hover:border-emerald-400 transition"
+                        className="shrink-0 mt-0.5 px-2 py-1 rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] text-[10px] font-bold text-slate-500 hover:text-[#6D28D9] dark:hover:text-violet-300 hover:border-violet-400 transition"
                       >
                         อ่านแล้ว
                       </button>

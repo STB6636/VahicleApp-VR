@@ -1,12 +1,34 @@
 import { VEHICLE_STATUS_MAP } from '@/lib/vehicleStatus';
-import type { VehicleEnrichedRow, VehicleStatusCode } from '@/types/vehicle.types';
+import type { AssetCategory, VehicleEnrichedRow, VehicleStatusCode } from '@/types/vehicle.types';
 
-export type ReportCategoryFilter = 'all' | 'car' | 'vessel';
+export type ReportCategoryFilter = 'all' | 'car' | 'vessel' | 'other';
 
 export interface ReportFilterOptions {
   category: ReportCategoryFilter;
   status: 'all' | VehicleStatusCode;
   department: 'all' | string;
+}
+
+export function resolveVehicleAssetCategory(v: Pick<VehicleEnrichedRow, 'asset_category' | 'is_vessel'>): AssetCategory {
+  if (v.asset_category === 'OTHER') return 'OTHER';
+  if (v.asset_category === 'VESSEL' || v.is_vessel) return 'VESSEL';
+  return 'CAR';
+}
+
+export function resolveVehicleDisplayLabel(v: VehicleEnrichedRow): string {
+  const cat = resolveVehicleAssetCategory(v);
+  if (cat === 'OTHER') {
+    const name = v.asset_name?.trim();
+    const lic = v.license_no?.trim();
+    if (name && lic) return `${name} (${lic})`;
+    return name || lic || v.vehicle_label?.trim() || v.vehicle_code || '-';
+  }
+  if (cat === 'VESSEL') {
+    const parts = [v.vessel_name?.trim(), v.vessel_license_no?.trim()].filter(Boolean);
+    return parts.length > 0 ? parts.join(' | ') : v.vehicle_label?.trim() || v.vehicle_code || '-';
+  }
+  const parts = [v.license_plate?.trim(), v.province?.trim()].filter(Boolean);
+  return parts.length > 0 ? parts.join(' ') : v.vehicle_label?.trim() || v.vehicle_code || '-';
 }
 
 export interface NineStatusSummary {
@@ -49,7 +71,12 @@ export function resolveVehicleOrgLabel(v: VehicleEnrichedRow): string {
 export function filterReportVehicles(
   vehicles: VehicleEnrichedRow[],
   filter: ReportFilterOptions
-): { cars: VehicleEnrichedRow[]; vessels: VehicleEnrichedRow[]; all: VehicleEnrichedRow[] } {
+): {
+  cars: VehicleEnrichedRow[];
+  vessels: VehicleEnrichedRow[];
+  others: VehicleEnrichedRow[];
+  all: VehicleEnrichedRow[];
+} {
   const matched = vehicles.filter((v) => {
     const st = v.computed_status_code || v.status_code;
     if (filter.status !== 'all' && st !== filter.status) return false;
@@ -59,10 +86,20 @@ export function filterReportVehicles(
     return true;
   });
 
-  const cars = filter.category === 'vessel' ? [] : matched.filter((v) => !v.is_vessel);
-  const vessels = filter.category === 'car' ? [] : matched.filter((v) => v.is_vessel);
+  const cars =
+    filter.category === 'all' || filter.category === 'car'
+      ? matched.filter((v) => resolveVehicleAssetCategory(v) === 'CAR')
+      : [];
+  const vessels =
+    filter.category === 'all' || filter.category === 'vessel'
+      ? matched.filter((v) => resolveVehicleAssetCategory(v) === 'VESSEL')
+      : [];
+  const others =
+    filter.category === 'all' || filter.category === 'other'
+      ? matched.filter((v) => resolveVehicleAssetCategory(v) === 'OTHER')
+      : [];
 
-  return { cars, vessels, all: [...cars, ...vessels] };
+  return { cars, vessels, others, all: [...cars, ...vessels, ...others] };
 }
 
 export function computeNineStatusSummary(vehicles: VehicleEnrichedRow[]): NineStatusSummary {
@@ -168,4 +205,11 @@ export function groupVesselsForReport(vessels: VehicleEnrichedRow[]): VesselRepo
           ),
         })),
     }));
+}
+
+/**
+ * Group OTHER assets (e.g. เสาผูกเรือ) by: ส่วนราชการ -> ประเภท -> สถานะ
+ */
+export function groupOthersForReport(others: VehicleEnrichedRow[]): CarReportGroup[] {
+  return groupCarsForReport(others);
 }

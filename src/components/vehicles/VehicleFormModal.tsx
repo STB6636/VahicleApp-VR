@@ -23,13 +23,53 @@ import {
   computeVehicleStatus,
 } from '@/lib/vehicleStatus';
 import { formatVehicleCaretakerPositionLevel } from '@/lib/caretakerFormatter';
+import { getTodayIsoBangkok } from '@/lib/thaiDate';
 import { useAuthStore, isVehicleSuperAdmin } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
 import type {
+  AssetCategory,
+  MooringPoleLinkedVessel,
   VehicleEnrichedRow,
   VehicleStatusCode,
   VehicleTypeRow,
 } from '@/types/vehicle.types';
+
+interface LinkedVesselDraft {
+  key: string;
+  mode: 'system' | 'manual';
+  vessel_vehicle_id: string;
+  fallbackLabel?: string;
+  vessel_name_manual: string;
+  vessel_license_no_manual: string;
+  note: string;
+}
+
+function createEmptyLinkedVessel(idx: number): LinkedVesselDraft {
+  return {
+    key: `lv-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+    mode: 'system',
+    vessel_vehicle_id: '',
+    vessel_name_manual: '',
+    vessel_license_no_manual: '',
+    note: '',
+  };
+}
+
+function addOneYearIso(isoDate: string): string {
+  const m = String(isoDate || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (!Number.isInteger(year) || month < 1 || month > 12 || day < 1) return '';
+  const maxDayInSourceMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (day > maxDayInSourceMonth) return '';
+  const nextYear = year + 1;
+  // Clamp Feb 29 -> Feb 28 on non-leap target years
+  const lastDayOfMonth = new Date(Date.UTC(nextYear, month, 0)).getUTCDate();
+  const clampedDay = Math.min(day, lastDayOfMonth);
+  return `${nextYear}-${String(month).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
 
 type BaseOperationalStatus = 'NORMAL' | 'MAINTENANCE' | 'DECOMMISSIONED' | 'DISPOSED';
 
@@ -79,6 +119,9 @@ const vehicleFormSchema = z.object({
   province: z.string().optional(),
   vessel_name: z.string().optional(),
   vessel_license_no: z.string().optional(),
+  asset_name: z.string().optional(),
+  license_no: z.string().optional(),
+  license_issue_date: z.string().optional(),
   brand: z.string().optional(),
   model: z.string().optional(),
   model_year: z.string().optional(),
@@ -122,16 +165,24 @@ export function VehicleFormModal({
   const [useCaretaker, setUseCaretaker] = useState(false);
   const [showAllInOrg, setShowAllInOrg] = useState(false);
   const [vesselFile, setVesselFile] = useState<File | null>(null);
+  const [licenseDocFile, setLicenseDocFile] = useState<File | null>(null);
+  const [existingLicenseDocUrl, setExistingLicenseDocUrl] = useState<string | null>(null);
+  const [linkedVessels, setLinkedVessels] = useState<LinkedVesselDraft[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const licenseDocInputRef = useRef<HTMLInputElement | null>(null);
 
   const { settings } = useAppSettings(open);
   const warningDays = settings.warningDaysBefore;
   const maxFileMb = settings.maxFileMb;
   const driveBridgeUrl = settings.gasDriveBridgeUrl;
   const vesselFolderId = settings.vesselLicenseFolderId;
+  const activityFolderId = settings.activityFolderId;
   const canUploadVesselFile = Boolean(
     isValidGasExecUrl(driveBridgeUrl) && extractGoogleDriveId(vesselFolderId)
+  );
+  const canUploadOtherDocFile = Boolean(
+    isValidGasExecUrl(driveBridgeUrl) && extractGoogleDriveId(activityFolderId)
   );
 
   const { data: orgUnits = [], isLoading: loadingOrgUnits } = useQuery({
@@ -220,10 +271,30 @@ export function VehicleFormModal({
 
     setFormError(null);
     setVesselFile(null);
+    setLicenseDocFile(null);
+    if (licenseDocInputRef.current) licenseDocInputRef.current.value = '';
     setShowAllInOrg(false);
 
     if (editingVehicle) {
       setUseCaretaker(Boolean(editingVehicle.caretaker_personnel_id));
+      setExistingLicenseDocUrl(editingVehicle.license_doc_url ?? null);
+      const initialLinked: LinkedVesselDraft[] = (editingVehicle.linked_vessels ?? []).map(
+        (lv, idx) => ({
+          key: lv.id || `lv-edit-${idx}`,
+          mode: lv.vessel_vehicle_id ? 'system' : 'manual',
+          vessel_vehicle_id: lv.vessel_vehicle_id || '',
+          fallbackLabel: lv.vessel_vehicle_id
+            ? `${lv.vessel_name || lv.vessel_vehicle_id}${lv.vessel_license_no ? ` (${lv.vessel_license_no})` : ''}`
+            : undefined,
+          vessel_name_manual: lv.vessel_vehicle_id ? '' : lv.vessel_name_manual || lv.vessel_name || '',
+          vessel_license_no_manual: lv.vessel_vehicle_id
+            ? ''
+            : lv.vessel_license_no_manual || lv.vessel_license_no || '',
+          note: lv.note || '',
+        })
+      );
+      setLinkedVessels(initialLinked);
+
       const freshStatus = editingVehicle.computed_status_code || editingVehicle.status_code;
       reset({
         vehicle_type_id: editingVehicle.vehicle_type_id,
@@ -231,6 +302,9 @@ export function VehicleFormModal({
         province: editingVehicle.province ?? '',
         vessel_name: editingVehicle.vessel_name || '',
         vessel_license_no: editingVehicle.vessel_license_no || '',
+        asset_name: editingVehicle.asset_name || '',
+        license_no: editingVehicle.license_no || '',
+        license_issue_date: editingVehicle.license_issue_date || '',
         brand: editingVehicle.brand || '',
         model: editingVehicle.model || '',
         model_year: editingVehicle.model_year != null ? String(editingVehicle.model_year) : '',
@@ -248,6 +322,8 @@ export function VehicleFormModal({
       });
     } else {
       setUseCaretaker(false);
+      setExistingLicenseDocUrl(null);
+      setLinkedVessels([]);
       const defaultOfficeId =
         scopedOfficeId ||
         (user?.admin_scope?.scope_level_no === 2
@@ -271,6 +347,9 @@ export function VehicleFormModal({
         province: settings.defaultProvince,
         vessel_name: '',
         vessel_license_no: '',
+        asset_name: '',
+        license_no: '',
+        license_issue_date: '',
         brand: '',
         model: '',
         model_year: '',
@@ -317,7 +396,27 @@ export function VehicleFormModal({
     () => vehicleTypes.find((t) => t.id === watchedTypeId) ?? null,
     [vehicleTypes, watchedTypeId]
   );
-  const isVessel = Boolean(selectedType?.is_vessel);
+  const selectedCategory: AssetCategory =
+    selectedType?.asset_category ?? (selectedType?.is_vessel ? 'VESSEL' : 'CAR');
+  const isVessel = selectedCategory === 'VESSEL';
+  const isOther = selectedCategory === 'OTHER';
+
+  const { data: allVehiclesForLink = [] } = useQuery({
+    queryKey: QUERY_KEYS.vehicles,
+    queryFn: vehicleService.listVehicles,
+    enabled: open && isOther,
+    staleTime: 60_000,
+  });
+
+  const systemVesselOptions = useMemo(
+    () =>
+      allVehiclesForLink.filter(
+        (v) =>
+          (v.is_vessel || v.asset_category === 'VESSEL') &&
+          v.id !== editingVehicle?.id
+      ),
+    [allVehiclesForLink, editingVehicle?.id]
+  );
 
   const offices = useMemo(() => {
     const lv2 = orgUnits.filter((u) => u.level_no === 2);
@@ -423,7 +522,12 @@ export function VehicleFormModal({
       return;
     }
 
-    if (isVessel) {
+    if (isOther) {
+      if (!values.asset_name?.trim()) {
+        setFormError('กรุณาระบุชื่อเสาผูกเรือ / ชื่อทรัพย์สิน');
+        return;
+      }
+    } else if (isVessel) {
       if (!values.vessel_name?.trim()) {
         setFormError('กรุณาระบุชื่อเรือสำหรับยานพาหนะประเภทเรือ');
         return;
@@ -489,17 +593,22 @@ export function VehicleFormModal({
         warningDays,
       });
 
+      const isCar = !isVessel && !isOther;
       const basePayload = {
         vehicle_type_id: values.vehicle_type_id,
-        license_plate: isVessel ? null : values.license_plate?.trim() || null,
-        province: isVessel ? null : values.province?.trim() || null,
+        license_plate: isCar ? values.license_plate?.trim() || null : null,
+        province: isCar ? values.province?.trim() || null : null,
         vessel_name: isVessel ? values.vessel_name?.trim() || null : null,
         vessel_license_no: isVessel ? values.vessel_license_no?.trim() || null : null,
-        brand: isVessel ? null : values.brand?.trim() || null,
-        model: isVessel ? null : values.model?.trim() || null,
-        model_year: isVessel ? null : parsedYear,
-        engine_cc: isVessel ? null : parsedCc,
-        price: isVessel ? null : parsedPrice,
+        asset_name: isOther ? values.asset_name?.trim() || null : null,
+        license_no: isOther ? values.license_no?.trim() || null : null,
+        license_issue_date: isOther ? values.license_issue_date || null : null,
+        license_doc_url: isOther ? existingLicenseDocUrl : null,
+        brand: isCar ? values.brand?.trim() || null : null,
+        model: isCar ? values.model?.trim() || null : null,
+        model_year: isCar ? parsedYear : null,
+        engine_cc: isCar ? parsedCc : null,
+        price: isCar ? parsedPrice : null,
         acquisition_date: values.acquisition_date || null,
         disposal_date: values.status_code === 'DISPOSED' ? values.disposal_date || null : null,
         current_expiry_date: values.current_expiry_date,
@@ -514,9 +623,32 @@ export function VehicleFormModal({
         remarks: values.remarks?.trim() || null,
       };
 
+      const linkedVesselsPayload: MooringPoleLinkedVessel[] = isOther
+        ? linkedVessels.map((lv, idx) => ({
+            vessel_vehicle_id: lv.mode === 'system' ? lv.vessel_vehicle_id || null : null,
+            vessel_name_manual: lv.mode === 'manual' ? lv.vessel_name_manual.trim() || null : null,
+            vessel_license_no_manual:
+              lv.mode === 'manual' ? lv.vessel_license_no_manual.trim() || null : null,
+            note: lv.note.trim() || null,
+            sort_order: idx + 1,
+          }))
+        : [];
+
       if (editingVehicle) {
         let attachmentFolderId = editingVehicle.attachment_folder_id ?? null;
         let latestFileUrl = editingVehicle.latest_file_url ?? null;
+        let licenseDocUrl = isOther ? existingLicenseDocUrl : null;
+
+        // If user explicitly removed the existing license doc on an OTHER asset, clear matching latest_file_url too
+        if (
+          isOther &&
+          !licenseDocFile &&
+          !existingLicenseDocUrl &&
+          editingVehicle.license_doc_url &&
+          latestFileUrl === editingVehicle.license_doc_url
+        ) {
+          latestFileUrl = null;
+        }
 
         if (isVessel && vesselFile) {
           const level1Label =
@@ -534,17 +666,56 @@ export function VehicleFormModal({
           });
           attachmentFolderId = uploadRes.folderId || attachmentFolderId;
           latestFileUrl = uploadRes.url;
+        } else if (isOther && licenseDocFile) {
+          const folderLabel =
+            values.asset_name?.trim() || values.license_no?.trim() || 'เสาผูกเรือ';
+          const uploadRes = await driveBridgeService.uploadFile({
+            bridgeUrl: driveBridgeUrl,
+            folderIdOrUrl: activityFolderId,
+            vehicleCode: editingVehicle.vehicle_code,
+            vehicleLabel: folderLabel,
+            level1FolderLabel: folderLabel,
+            recordDate: values.license_issue_date || getTodayIsoBangkok(),
+            existingFolderId: null,
+            targetType: 'activity',
+            file: licenseDocFile,
+            maxFileMb,
+          });
+          attachmentFolderId = uploadRes.folderId || attachmentFolderId;
+          licenseDocUrl = uploadRes.url;
+          latestFileUrl = uploadRes.url;
         }
 
         await vehicleService.updateVehicle(editingVehicle.id, {
           ...basePayload,
+          license_doc_url: licenseDocUrl,
           attachment_folder_id: attachmentFolderId,
           latest_file_url: latestFileUrl,
         });
+
+        if (
+          isOther ||
+          (editingVehicle.linked_vessels_count ?? 0) > 0 ||
+          (editingVehicle.linked_vessels?.length ?? 0) > 0
+        ) {
+          await vehicleService.syncMooringPoleVessels(editingVehicle.id, linkedVesselsPayload);
+        }
+
         showToast('บันทึกการแก้ไขข้อมูลยานพาหนะเรียบร้อยแล้ว', 'success');
       } else {
         // Create vehicle first to obtain real `VHxxxx` code (prevents `NEW-VESSEL` folder & orphan files)
         const created = await vehicleService.createVehicle(basePayload);
+
+        let partialWarning: string | null = null;
+        if (isOther && linkedVesselsPayload.length > 0) {
+          try {
+            await vehicleService.syncMooringPoleVessels(created.id, linkedVesselsPayload);
+          } catch (linkErr) {
+            partialWarning = `บันทึกข้อมูล ${created.vehicle_code} แล้ว แต่บันทึกรายการเรือที่ผูกไม่สำเร็จ: ${
+              linkErr instanceof Error ? linkErr.message : 'กรุณาเพิ่มใหม่ในหน้าแก้ไข'
+            }`;
+          }
+        }
 
         if (isVessel && vesselFile) {
           try {
@@ -577,9 +748,46 @@ export function VehicleFormModal({
             onClose();
             return;
           }
+        } else if (isOther && licenseDocFile) {
+          try {
+            const folderLabel =
+              values.asset_name?.trim() || values.license_no?.trim() || 'เสาผูกเรือ';
+            const uploadRes = await driveBridgeService.uploadFile({
+              bridgeUrl: driveBridgeUrl,
+              folderIdOrUrl: activityFolderId,
+              vehicleCode: created.vehicle_code,
+              vehicleLabel: folderLabel,
+              level1FolderLabel: folderLabel,
+              recordDate: values.license_issue_date || getTodayIsoBangkok(),
+              existingFolderId: null,
+              targetType: 'activity',
+              file: licenseDocFile,
+              maxFileMb,
+            });
+            await vehicleService.updateVehicleAttachment(created.id, {
+              attachment_folder_id: uploadRes.folderId || null,
+              latest_file_url: uploadRes.url,
+              license_doc_url: uploadRes.url,
+            });
+          } catch (uploadErr) {
+            showToast(
+              `บันทึกข้อมูล ${created.vehicle_code} แล้ว แต่อัปโหลดไฟล์ใบอนุญาตไม่สำเร็จ: ${
+                uploadErr instanceof Error ? uploadErr.message : 'กรุณาแนบใหม่ในหน้าแก้ไข'
+              }`,
+              'warning'
+            );
+            await qc.invalidateQueries({ queryKey: QUERY_KEYS.vehicles });
+            await qc.invalidateQueries({ queryKey: QUERY_KEYS.schemaHealth });
+            onClose();
+            return;
+          }
         }
 
-        showToast(`เพิ่มข้อมูลยานพาหนะ ${created.vehicle_code} เรียบร้อยแล้ว`, 'success');
+        if (partialWarning) {
+          showToast(partialWarning, 'warning');
+        } else {
+          showToast(`เพิ่มข้อมูลยานพาหนะ ${created.vehicle_code} เรียบร้อยแล้ว`, 'success');
+        }
       }
 
       await qc.invalidateQueries({ queryKey: QUERY_KEYS.vehicles });
@@ -597,8 +805,14 @@ export function VehicleFormModal({
       open={open}
       onClose={onClose}
       title={editingVehicle ? `แก้ไขยานพาหนะ (${editingVehicle.vehicle_code})` : 'เพิ่มยานพาหนะราชการใหม่'}
-      subtitle={isVessel ? 'โหมดข้อมูลเรือราชการและใบอนุญาตใช้เรือ' : 'โหมดข้อมูลรถราชการและข้อมูลทางเทคนิค'}
-      icon={isVessel ? 'fa-ship' : 'fa-car-side'}
+      subtitle={
+        isOther
+          ? 'โหมดข้อมูลทรัพย์สินอื่นๆ (เช่น เสาผูกเรือ) ใบอนุญาต และรายการเรือที่ผูก'
+          : isVessel
+            ? 'โหมดข้อมูลเรือราชการและใบอนุญาตใช้เรือ'
+            : 'โหมดข้อมูลรถราชการและข้อมูลทางเทคนิค'
+      }
+      icon={isOther ? selectedType?.icon_name || 'fa-anchor' : isVessel ? 'fa-ship' : 'fa-car-side'}
       size="xl"
       preventBackdropClose={submitting}
       footer={
@@ -650,10 +864,16 @@ export function VehicleFormModal({
                     const prevType = vehicleTypes.find((t) => t.id === field.value);
                     const nextType = vehicleTypes.find((t) => t.id === nextId);
                     field.onChange(nextId);
+                    const prevCat = prevType
+                      ? prevType.asset_category ?? (prevType.is_vessel ? 'VESSEL' : 'CAR')
+                      : null;
+                    const nextCat = nextType
+                      ? nextType.asset_category ?? (nextType.is_vessel ? 'VESSEL' : 'CAR')
+                      : null;
                     if (
                       prevType &&
                       nextType &&
-                      (prevType.is_vessel !== nextType.is_vessel ||
+                      (prevCat !== nextCat ||
                         prevType.default_caretaker_position !== nextType.default_caretaker_position)
                     ) {
                       setValue('caretaker_personnel_id', null);
@@ -695,8 +915,309 @@ export function VehicleFormModal({
           </div>
         </div>
 
-        {/* Dynamic Car vs Vessel Fields */}
-        {isVessel ? (
+        {/* Dynamic Car vs Vessel vs OTHER Fields */}
+        {isOther ? (
+          <div className="rounded-2xl border border-[#D8C7F7] dark:border-[#4C3985] bg-[#FAF8FF] dark:bg-[#251C42]/70 p-4 space-y-4">
+            <p className="text-xs font-extrabold text-[#6D28D9] dark:text-violet-300 flex items-center gap-2">
+              <i className={`fa-solid ${selectedType?.icon_name || 'fa-anchor'}`} />
+              ข้อมูลเฉพาะ{selectedType?.name_th || 'เสาผูกเรือ / อื่นๆ'} และใบอนุญาต
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className="bma-label">ชื่อเสาผูกเรือ / ชื่อทรัพย์สิน *</label>
+                <input
+                  {...register('asset_name')}
+                  placeholder="เช่น เสาผูกเรือท่าเรือสะพานพุทธ 1"
+                  className="bma-input"
+                />
+              </div>
+              <div>
+                <label className="bma-label">เลขที่ใบอนุญาต</label>
+                <input
+                  {...register('license_no')}
+                  placeholder="เช่น กท.สป.01/2569"
+                  className="bma-input"
+                />
+              </div>
+              <div>
+                <label className="bma-label">วันที่อนุญาต (พ.ศ.) · คำนวณ +1 ปีอัตโนมัติ</label>
+                <Controller
+                  name="license_issue_date"
+                  control={control}
+                  render={({ field }) => (
+                    <ThaiDatePicker
+                      value={field.value || ''}
+                      onChange={(nextIso) => {
+                        field.onChange(nextIso);
+                        const autoExpiry = addOneYearIso(nextIso);
+                        if (autoExpiry) {
+                          setValue('current_expiry_date', autoExpiry, { shouldValidate: true });
+                        }
+                      }}
+                      showThaiPreview
+                      placeholder="วว/ดด/พ.ศ. เช่น 01/12/2569"
+                    />
+                  )}
+                />
+              </div>
+            </div>
+
+            {/* Document Upload targeting activity_folder_id */}
+            <div className="space-y-2">
+              <label className="bma-label">
+                แนบไฟล์หลักฐานใบอนุญาต (PDF / JPG / PNG สูงสุด {maxFileMb} MB)
+              </label>
+              {canUploadOtherDocFile ? (
+                <div className="space-y-2">
+                  <input
+                    ref={licenseDocInputRef}
+                    type="file"
+                    accept="application/pdf,image/jpeg,image/png"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      if (f) {
+                        const check = validateAttachmentFile(f, maxFileMb);
+                        if (!check.valid) {
+                          setFormError(check.error || 'ไฟล์ไม่ถูกต้อง');
+                          e.target.value = '';
+                          setLicenseDocFile(null);
+                          return;
+                        }
+                      }
+                      setLicenseDocFile(f);
+                    }}
+                    className="bma-input text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-[#6D28D9] file:text-white file:text-xs file:font-bold"
+                  />
+                  {licenseDocFile && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] px-3 py-2 text-xs">
+                      <span className="font-semibold text-[#6D28D9] dark:text-violet-300 truncate">
+                        <i className="fa-solid fa-file-arrow-up mr-1.5" />
+                        ไฟล์ใหม่ที่เลือก: {licenseDocFile.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLicenseDocFile(null);
+                          if (licenseDocInputRef.current) licenseDocInputRef.current.value = '';
+                        }}
+                        className="text-rose-600 dark:text-rose-400 hover:underline font-bold shrink-0"
+                      >
+                        <i className="fa-solid fa-xmark mr-1" />
+                        นำออก
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                  <i className="fa-solid fa-circle-info mr-1.5" />
+                  ยังไม่ได้ตั้งค่าลิงก์ GAS Web App และโฟลเดอร์เก็บไฟล์หลักฐานต่อภาษี / ซ่อมบำรุง (<code>activity_folder_id</code>) ในแท็บ{' '}
+                  <strong>ตั้งค่าระบบ → Google Drive Bridge</strong> (สามารถบันทึกข้อมูลได้โดยยังไม่แนบไฟล์)
+                </div>
+              )}
+              {existingLicenseDocUrl && !licenseDocFile && (
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] px-3 py-2 text-xs">
+                  <a
+                    href={existingLicenseDocUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 font-bold text-[#6D28D9] dark:text-violet-300 hover:underline"
+                  >
+                    <i className="fa-solid fa-paperclip" />
+                    เปิดดูไฟล์ใบอนุญาตเดิมที่แนบไว้
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setExistingLicenseDocUrl(null)}
+                    className="text-rose-600 dark:text-rose-400 hover:underline font-bold shrink-0"
+                  >
+                    <i className="fa-solid fa-trash-can mr-1" />
+                    ลบไฟล์แนบ
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Linked Vessels Repeater */}
+            <div className="pt-3 border-t border-[#E4DCF5] dark:border-[#3B2D66] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                  <i className="fa-solid fa-ship text-[#6D28D9] dark:text-violet-300" />
+                  รายการเรือที่ผูก — เพิ่มได้หลายรายการ ({linkedVessels.length} ลำ)
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setLinkedVessels((prev) => [...prev, createEmptyLinkedVessel(prev.length)])
+                  }
+                  className="bma-btn-outline text-xs py-1 px-2.5 border-violet-400/50 text-[#6D28D9] dark:text-violet-300"
+                >
+                  <i className="fa-solid fa-plus" />
+                  <span>เพิ่มเรือที่ผูก</span>
+                </button>
+              </div>
+
+              {linkedVessels.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-3 rounded-xl border border-dashed border-[#D8C7F7] dark:border-[#4C3985]">
+                  ยังไม่มีเรือที่ผูก — กดปุ่ม &ldquo;เพิ่มเรือที่ผูก&rdquo; เพื่อเลือกเรือจากระบบหรือกรอกชื่อเรือเอง
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {linkedVessels.map((row, idx) => (
+                    <div
+                      key={row.key}
+                      className="rounded-xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-3 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="w-5 h-5 rounded-full bg-[#F3EEFF] dark:bg-violet-900/50 text-[#6D28D9] dark:text-violet-300 text-[11px] font-extrabold inline-flex items-center justify-center">
+                            {idx + 1}
+                          </span>
+                          <div className="inline-flex rounded-lg bg-[#FAF8FF] dark:bg-[#251C42] p-0.5 border border-[#E4DCF5] dark:border-[#3B2D66] text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLinkedVessels((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, mode: 'system' } : item
+                                  )
+                                )
+                              }
+                              className={`px-2 py-0.5 rounded-md font-bold transition ${
+                                row.mode === 'system'
+                                  ? 'bg-[#6D28D9] text-white'
+                                  : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              เลือกเรือในระบบ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLinkedVessels((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, mode: 'manual', vessel_vehicle_id: '' } : item
+                                  )
+                                )
+                              }
+                              className={`px-2 py-0.5 rounded-md font-bold transition ${
+                                row.mode === 'manual'
+                                  ? 'bg-[#6D28D9] text-white'
+                                  : 'text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              กรอกชื่อเรือเอง
+                            </button>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLinkedVessels((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label={`ลบเรือที่ผูกแถวที่ ${idx + 1}`}
+                          className="w-7 h-7 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center text-xs"
+                        >
+                          <i className="fa-solid fa-trash-can" />
+                        </button>
+                      </div>
+
+                      {row.mode === 'system' ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <select
+                            aria-label={`เลือกเรือในระบบแถวที่ ${idx + 1}`}
+                            value={row.vessel_vehicle_id}
+                            onChange={(e) =>
+                              setLinkedVessels((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, vessel_vehicle_id: e.target.value } : item
+                                )
+                              )
+                            }
+                            className="bma-input text-xs"
+                          >
+                            <option value="">-- เลือกเรือราชการในระบบ --</option>
+                            {row.vessel_vehicle_id &&
+                              !systemVesselOptions.some((v) => v.id === row.vessel_vehicle_id) && (
+                                <option value={row.vessel_vehicle_id}>
+                                  {row.fallbackLabel || row.vessel_vehicle_id}
+                                </option>
+                              )}
+                            {systemVesselOptions.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.vessel_name || v.vehicle_label}
+                                {v.vessel_license_no ? ` (${v.vessel_license_no})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            value={row.note}
+                            onChange={(e) =>
+                              setLinkedVessels((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, note: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="หมายเหตุ (ถ้ามี เช่น จอดประจำฝั่งเหนือ)"
+                            className="bma-input text-xs"
+                          />
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <input
+                            type="text"
+                            value={row.vessel_name_manual}
+                            onChange={(e) =>
+                              setLinkedVessels((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, vessel_name_manual: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="ชื่อเรือ *"
+                            className="bma-input text-xs"
+                          />
+                          <input
+                            type="text"
+                            value={row.vessel_license_no_manual}
+                            onChange={(e) =>
+                              setLinkedVessels((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, vessel_license_no_manual: e.target.value }
+                                    : item
+                                )
+                              )
+                            }
+                            placeholder="เลขที่ใบอนุญาตเรือ"
+                            className="bma-input text-xs"
+                          />
+                          <input
+                            type="text"
+                            value={row.note}
+                            onChange={(e) =>
+                              setLinkedVessels((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, note: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="หมายเหตุ (ถ้ามี)"
+                            className="bma-input text-xs"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : isVessel ? (
           <div className="rounded-2xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/50 dark:bg-sky-950/20 p-4 space-y-4">
             <p className="text-xs font-extrabold text-sky-700 dark:text-sky-300 flex items-center gap-2">
               <i className="fa-solid fa-ship" />
@@ -741,7 +1262,7 @@ export function VehicleFormModal({
                       }
                       setVesselFile(f);
                     }}
-                    className="bma-input text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:text-white file:text-xs file:font-bold"
+                    className="bma-input text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-[#6D28D9] file:text-white file:text-xs file:font-bold"
                   />
                   {editingVehicle?.latest_file_url && !vesselFile && (
                     <a
@@ -765,8 +1286,8 @@ export function VehicleFormModal({
             </div>
           </div>
         ) : (
-          <div className="rounded-2xl border border-emerald-200/80 dark:border-[#244737] bg-slate-50/70 dark:bg-[#163024]/60 p-4 space-y-4">
-            <p className="text-xs font-extrabold text-[#00744B] dark:text-emerald-300 flex items-center gap-2">
+          <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42]/60 p-4 space-y-4">
+            <p className="text-xs font-extrabold text-[#6D28D9] dark:text-violet-300 flex items-center gap-2">
               <i className="fa-solid fa-car-side" />
               ข้อมูลทะเบียนและรายละเอียดทางเทคนิค (รถราชการ)
             </p>
@@ -839,10 +1360,10 @@ export function VehicleFormModal({
         )}
 
         {/* Section 2: Organization Hierarchy & Smart Caretaker */}
-        <div className="rounded-2xl border border-slate-200 dark:border-[#244737] p-4 space-y-4">
+        <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] p-4 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
-              <i className="fa-solid fa-sitemap text-[#00744B] dark:text-emerald-400" />
+              <i className="fa-solid fa-sitemap text-[#6D28D9] dark:text-violet-300" />
               สังกัดหน่วยงาน และผู้ดูแลยานพาหนะ (Portal SSO Directory)
             </p>
             {loadingOrgUnits && <span className="text-[11px] text-slate-400">กำลังโหลดโครงสร้างหน่วยงาน...</span>}
@@ -977,7 +1498,7 @@ export function VehicleFormModal({
             </div>
           </div>
 
-          <div className="pt-2 border-t border-slate-100 dark:border-[#244737] space-y-3">
+          <div className="pt-2 border-t border-[#E4DCF5] dark:border-[#3B2D66] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 className={`inline-flex items-center gap-2.5 select-none ${
@@ -996,7 +1517,7 @@ export function VehicleFormModal({
                       setShowAllInOrg(false);
                     }
                   }}
-                  className="rounded border-slate-300 text-[#00744B] focus:ring-emerald-500 w-4 h-4"
+                  className="rounded border-violet-300 text-[#6D28D9] focus:ring-violet-500 w-4 h-4"
                 />
                 <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
                   ระบุตัวบุคคลผู้ดูแลยานพาหนะ (Smart Caretaker Filter)
@@ -1060,7 +1581,7 @@ export function VehicleFormModal({
               )}
             />
 
-            <div className="rounded-xl bg-slate-50 dark:bg-[#163024] border border-slate-200/80 dark:border-[#244737] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-slate-600 dark:text-slate-300 font-semibold">
                 สถานะจริงที่ระบบคำนวณได้ (แจ้งเตือนล่วงหน้า {warningDays} วัน):
               </span>
@@ -1086,7 +1607,7 @@ export function VehicleFormModal({
                 )}
               />
             </div>
-          ) : isVessel ? (
+          ) : isVessel || isOther ? (
             <div>
               <label className="bma-label">วันที่ได้มา (พ.ศ.)</label>
               <Controller
@@ -1098,8 +1619,8 @@ export function VehicleFormModal({
               />
             </div>
           ) : (
-            <div className="rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/70 dark:border-emerald-900/50 p-3 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed self-start">
-              <p className="font-bold text-[#00744B] dark:text-emerald-300 mb-1">
+            <div className="rounded-xl bg-[#F3EEFF] dark:bg-violet-950/25 border border-[#E4DCF5] dark:border-violet-800/60 p-3 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed self-start">
+              <p className="font-bold text-[#6D28D9] dark:text-violet-300 mb-1">
                 <i className="fa-solid fa-circle-info mr-1" />
                 ความเชื่อมโยงของสถานะยานพาหนะ
               </p>

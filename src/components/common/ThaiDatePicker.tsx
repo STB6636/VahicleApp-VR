@@ -430,14 +430,14 @@ export function ThaiDatePicker({
               left: `${coords.left}px`,
               width: `${coords.width}px`,
             }}
-            className="z-[9998] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-3 text-slate-800 dark:text-slate-100 select-none"
+            className="z-[9998] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] shadow-2xl p-3 text-slate-800 dark:text-slate-100 select-none"
           >
             <div className="flex items-center justify-between gap-1.5 mb-2.5">
               <button
                 type="button"
                 onClick={handlePrevMonth}
                 aria-label="เดือนก่อนหน้า"
-                className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:text-emerald-700 dark:hover:text-emerald-300 flex items-center justify-center transition shrink-0"
+                className="w-8 h-8 rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] hover:bg-violet-50 dark:hover:bg-violet-950/50 hover:text-[#6D28D9] dark:hover:text-violet-300 flex items-center justify-center transition shrink-0"
               >
                 <i className="fa-solid fa-chevron-left text-xs" />
               </button>
@@ -447,7 +447,7 @@ export function ThaiDatePicker({
                   aria-label="เลือกเดือน"
                   value={viewMonthIndex}
                   onChange={(e) => setViewMonthIndex(Number(e.target.value))}
-                  className="flex-1 min-w-0 px-1.5 py-1 text-xs font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="flex-1 min-w-0 px-1.5 py-1 text-xs font-bold rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42] text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500"
                 >
                   {THAI_MONTHS_LONG.map((mName, idx) => (
                     <option key={mName} value={idx}>
@@ -460,7 +460,7 @@ export function ThaiDatePicker({
                   aria-label="เลือกปีพุทธศักราช"
                   value={viewYearBe}
                   onChange={(e) => setViewYearBe(Number(e.target.value))}
-                  className="w-[4.75rem] px-1.5 py-1 text-xs font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-emerald-700 dark:text-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="w-[4.75rem] px-1.5 py-1 text-xs font-bold rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42] text-[#6D28D9] dark:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500"
                 >
                   {yearOptions.map((yBe) => (
                     <option key={yBe} value={yBe}>
@@ -474,7 +474,7 @@ export function ThaiDatePicker({
                 type="button"
                 onClick={handleNextMonth}
                 aria-label="เดือนถัดไป"
-                className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:text-emerald-700 dark:hover:text-emerald-300 flex items-center justify-center transition shrink-0"
+                className="w-8 h-8 rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] hover:bg-violet-50 dark:hover:bg-violet-950/50 hover:text-[#6D28D9] dark:hover:text-violet-300 flex items-center justify-center transition shrink-0"
               >
                 <i className="fa-solid fa-chevron-right text-xs" />
               </button>
@@ -514,10 +514,10 @@ export function ThaiDatePicker({
                     onClick={() => handleSelectDay(dayNum)}
                     className={`h-8 w-full rounded-lg text-xs font-semibold transition flex items-center justify-center ${
                       isSelected
-                        ? 'bg-[#00744B] text-white shadow-xs font-bold'
+                        ? 'bg-[#6D28D9] text-white shadow-xs font-bold'
                         : isToday
-                          ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500 font-bold'
-                          : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+                          ? 'bg-violet-50 dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-300 ring-1 ring-violet-500 font-bold'
+                          : 'hover:bg-violet-50 dark:hover:bg-[#251C42] text-slate-700 dark:text-slate-200'
                     }`}
                   >
                     {dayNum}
@@ -526,11 +526,11 @@ export function ThaiDatePicker({
               })}
             </div>
 
-            <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+            <div className="mt-2.5 pt-2 border-t border-[#E4DCF5] dark:border-[#3B2D66] flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={handlePickToday}
-                className="px-2.5 py-1 rounded-lg text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 transition"
+                className="px-2.5 py-1 rounded-lg text-xs font-bold text-[#6D28D9] dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/50 transition"
               >
                 <i className="fa-solid fa-calendar-day mr-1" />
                 วันนี้ ({formatThaiDate(todayIso, 'short')})
@@ -573,8 +573,8 @@ export function ThaiDatePicker({
           className={`w-full rounded-xl border ${
             inputError
               ? 'border-rose-400 focus:ring-rose-500'
-              : 'border-slate-300 dark:border-slate-700 focus:ring-emerald-500'
-          } bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 ${
+              : 'border-[#DDD6FE] dark:border-[#3B2D66] focus:ring-violet-500'
+          } bg-white dark:bg-[#120D1F] text-slate-800 dark:text-slate-100 ${
             compact ? 'pl-2.5 pr-14 py-1.5 text-xs' : 'pl-3 pr-16 py-2 text-sm'
           } focus:outline-none focus:ring-2 disabled:opacity-50 disabled:cursor-not-allowed`}
         />
@@ -596,7 +596,7 @@ export function ThaiDatePicker({
             disabled={disabled}
             onClick={openPopover}
             aria-label="เปิดปฏิทิน พ.ศ."
-            className="w-7 h-7 rounded-lg text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 flex items-center justify-center transition disabled:opacity-40"
+            className="w-7 h-7 rounded-lg text-[#6D28D9] dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/50 flex items-center justify-center transition disabled:opacity-40"
           >
             <i className="fa-regular fa-calendar text-sm" />
           </button>
@@ -611,7 +611,7 @@ export function ThaiDatePicker({
       )}
 
       {showThaiPreview && !isInvalid && value && (
-        <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1">
+        <p className="text-[11px] text-[#6D28D9] dark:text-violet-300 mt-1">
           <i className="fa-regular fa-calendar-check mr-1" />
           {formatThaiDate(value, 'long')}
         </p>

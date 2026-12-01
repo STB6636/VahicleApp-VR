@@ -5,6 +5,7 @@ import { MAX_DRIVE_BRIDGE_FILE_MB } from '@/services/driveBridgeService';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { formatThaiDateTime } from '@/lib/thaiDate';
 import { useOptionalTheme } from '@/contexts/ThemeContext';
+import { useAuthStore, isVehicleSuperAdmin } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { confirmDialog } from '@/stores/useConfirmStore';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
@@ -122,11 +123,18 @@ export function SettingsPage() {
   const qc = useQueryClient();
   const showToast = useUiStore((s) => s.showToast);
   const themeCtx = useOptionalTheme();
+  const user = useAuthStore((s) => s.user);
+  const appPermission = useAuthStore((s) => s.appPermission);
+  const isSuper = isVehicleSuperAdmin(user, appPermission);
 
   const [activeTab, setActiveTab] = useState<SettingsTabId>('general');
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [refreshingStatuses, setRefreshingStatuses] = useState(false);
+  const [togglingCron, setTogglingCron] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resettingData, setResettingData] = useState(false);
 
   const [auditSearch, setAuditSearch] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState('all');
@@ -163,7 +171,7 @@ export function SettingsPage() {
     refetch: refetchCron,
   } = useQuery({
     queryKey: QUERY_KEYS.cronStatus,
-    queryFn: vehicleService.getCronStatus,
+    queryFn: vehicleService.getDailyCronStatus,
     enabled: activeTab === 'health',
   });
 
@@ -428,7 +436,70 @@ export function SettingsPage() {
         'error'
       );
     } else {
-      showToast('อัปเดตสถานะงานตั้งเวลา pg_cron แล้ว', 'success');
+      showToast('ตรวจสอบสถานะงานตั้งเวลา pg_cron จาก Supabase สำเร็จ', 'success');
+    }
+  };
+
+  const handleToggleCron = async () => {
+    if (!cronStatus || togglingCron) return;
+    const nextEnabled = !cronStatus.enabled;
+    const confirmed = await confirmDialog({
+      variant: nextEnabled ? 'emerald' : 'danger',
+      icon: 'fa-solid fa-clock',
+      title: nextEnabled
+        ? 'ยืนยันการเปิดใช้งานงานตั้งเวลา pg_cron'
+        : 'ยืนยันการปิดใช้งานงานตั้งเวลา pg_cron',
+      subtitle: nextEnabled
+        ? 'ระบบจะซิงก์สถานะยานพาหนะอัตโนมัติทุกเที่ยงคืน (00:00 น. เวลาไทย)'
+        : 'หน้าเว็บยังคงคำนวณสถานะสด Realtime จาก View v_vehicles_enriched ได้ตามปกติ',
+      confirmText: nextEnabled ? 'เปิดใช้งาน pg_cron' : 'ปิดใช้งาน pg_cron',
+      cancelText: 'ยกเลิก',
+    });
+    if (!confirmed) return;
+
+    setTogglingCron(true);
+    try {
+      const updated = await vehicleService.setDailyCronEnabled(nextEnabled);
+      qc.setQueryData(QUERY_KEYS.cronStatus, updated);
+      await qc.invalidateQueries({ queryKey: QUERY_KEYS.auditLogs });
+      showToast(
+        updated.enabled
+          ? 'เปิดใช้งานงานตั้งเวลา pg_cron (00:00 น. ทุกวัน) เรียบร้อยแล้ว'
+          : 'ปิดใช้งานงานตั้งเวลา pg_cron เรียบร้อยแล้ว (หน้าเว็บยังคำนวณสถานะสดอัตโนมัติ)',
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'เปลี่ยนสถานะ pg_cron ไม่สำเร็จ', 'error');
+    } finally {
+      setTogglingCron(false);
+    }
+  };
+
+  const handleConfirmResetData = async () => {
+    if (resetConfirmText.trim() !== 'ลบข้อมูล' || resettingData) return;
+    setResettingData(true);
+    try {
+      const result = await vehicleService.resetTransactionalData('ลบข้อมูล');
+      const d = result?.deleted;
+      setResetModalOpen(false);
+      setResetConfirmText('');
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: QUERY_KEYS.vehicles }),
+        qc.invalidateQueries({ queryKey: QUERY_KEYS.activitiesAll }),
+        qc.invalidateQueries({ queryKey: QUERY_KEYS.schemaHealth }),
+        qc.invalidateQueries({ queryKey: QUERY_KEYS.auditLogs }),
+        qc.invalidateQueries({ queryKey: QUERY_KEYS.notificationReads }),
+      ]);
+      showToast(
+        d
+          ? `ล้างข้อมูลทดสอบสำเร็จ (ยานพาหนะ ${d.vehicles}, กิจกรรม ${d.activities}, เรือผูกเสา ${d.mooring_pole_vessels}, แจ้งเตือน ${d.notification_reads}, ประวัติ ${d.audit_logs})`
+          : 'ล้างข้อมูลทดสอบในฐานข้อมูลเรียบร้อยแล้ว',
+        'success'
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'ล้างข้อมูลไม่สำเร็จ', 'error');
+    } finally {
+      setResettingData(false);
     }
   };
 
@@ -480,7 +551,7 @@ export function SettingsPage() {
     <div className="space-y-6">
       {/* 5-Tab Navigation Bar (Portal SSO Standard) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5 rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200 dark:border-[#244737] p-1.5">
+        <div className="flex flex-wrap gap-1.5 rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-1.5">
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -488,8 +559,8 @@ export function SettingsPage() {
               onClick={() => setActiveTab(t.id)}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 ${
                 activeTab === t.id
-                  ? 'bg-gradient-to-r from-[#00744B] to-[#00A368] text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5'
+                  ? 'bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#A78BFA] text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-violet-50 dark:hover:bg-white/5'
               }`}
             >
               <i className={`fa-solid ${t.icon}`} />
@@ -530,7 +601,7 @@ export function SettingsPage() {
           )}
 
           {loadingSettings ? (
-            <div className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200 dark:border-[#244737] py-12 text-center text-sm text-slate-400">
+            <div className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] py-12 text-center text-sm text-slate-400">
               <i className="fa-solid fa-spinner fa-spin mr-2" />
               กำลังโหลดพารามิเตอร์ตั้งค่าระบบ...
             </div>
@@ -540,9 +611,9 @@ export function SettingsPage() {
               return (
                 <section
                   key={groupKey}
-                  className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] overflow-hidden"
+                  className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] overflow-hidden"
                 >
-                  <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#163024] border-b border-slate-200/80 dark:border-[#244737] flex items-center gap-2 text-sm font-extrabold text-[#00744B] dark:text-emerald-300">
+                  <div className="px-5 py-3.5 bg-[#FAF8FF] dark:bg-[#251C42] border-b border-[#E4DCF5] dark:border-[#3B2D66] flex items-center gap-2 text-sm font-extrabold text-[#6D28D9] dark:text-violet-300">
                     <i className={`fa-solid ${grpMeta.icon}`} />
                     <span>{grpMeta.title}</span>
                   </div>
@@ -690,7 +761,7 @@ export function SettingsPage() {
       {/* Tab 4: Schema Health & Daily Cron */}
       {activeTab === 'health' && (
         <div className="space-y-5">
-          <section className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] p-5 space-y-4">
+          <section className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-extrabold text-base text-slate-800 dark:text-white">
@@ -742,19 +813,19 @@ export function SettingsPage() {
 
             {health && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#183025]">
+                <div className="p-3 rounded-xl bg-[#FAF8FF] dark:bg-[#251C42]">
                   <p className="text-slate-500">Vehicle Types</p>
                   <p className="text-lg font-extrabold mt-0.5">{health.vehicle_types_count}</p>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#183025]">
+                <div className="p-3 rounded-xl bg-[#FAF8FF] dark:bg-[#251C42]">
                   <p className="text-slate-500">Vehicles</p>
                   <p className="text-lg font-extrabold mt-0.5">{health.vehicles_count}</p>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#183025]">
+                <div className="p-3 rounded-xl bg-[#FAF8FF] dark:bg-[#251C42]">
                   <p className="text-slate-500">Activities</p>
                   <p className="text-lg font-extrabold mt-0.5">{health.activities_count}</p>
                 </div>
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#183025]">
+                <div className="p-3 rounded-xl bg-[#FAF8FF] dark:bg-[#251C42]">
                   <p className="text-slate-500">Settings</p>
                   <p className="text-lg font-extrabold mt-0.5">{health.settings_count}</p>
                 </div>
@@ -762,58 +833,187 @@ export function SettingsPage() {
             )}
           </section>
 
-          <section className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
+          <section className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
                 <h2 className="font-extrabold text-base text-slate-800 dark:text-white flex items-center gap-2">
-                  <i className="fa-solid fa-clock text-[#00744B] dark:text-emerald-400" />
+                  <i className="fa-solid fa-clock text-[#6D28D9] dark:text-violet-300" />
                   งานตั้งเวลารีเฟรชสถานะรายวันอัตโนมัติ (<code>pg_cron</code>)
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  เทียบเท่า Trigger เที่ยงคืนของ Ex Project — เรียก <code>vehicleapp.fn_refresh_vehicle_statuses()</code> ทุกวัน 00:00 น. เวลาไทย (<code>0 17 * * *</code> UTC)
+                  เรียก <code>vehicleapp.fn_refresh_vehicle_statuses()</code> ทุกวัน 00:00 น. เวลาไทย (<code>0 17 * * *</code> UTC)
+                  {cronStatus?.checked_at && (
+                    <span className="ml-1.5 font-mono">
+                      (ตรวจล่าสุด: {formatThaiDateTime(cronStatus.checked_at, { showSeconds: true })})
+                    </span>
+                  )}
                 </p>
               </div>
-              <button
-                type="button"
-                disabled={cronFetching}
-                onClick={() => void handleRefetchCron()}
-                className="bma-btn-outline text-xs py-1.5"
-              >
-                <i className={`fa-solid ${cronFetching ? 'fa-spinner fa-spin' : 'fa-rotate'}`} />
-                <span>{cronFetching ? 'กำลังตรวจสอบ...' : 'ตรวจสอบสถานะ'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                {cronStatus && (
+                  <div className="flex items-center gap-2 rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] px-3 py-1.5">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                      {cronStatus.enabled ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}
+                    </span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={cronStatus.enabled}
+                      aria-label="สลับสถานะเปิด-ปิด pg_cron รายวัน"
+                      title={
+                        !cronStatus.extension_installed
+                          ? 'กรุณาเปิดใช้งาน Extension pg_cron ใน Supabase Dashboard ก่อน'
+                          : cronStatus.enabled
+                            ? 'กดเพื่อปิดใช้งานงานตั้งเวลา pg_cron'
+                            : 'กดเพื่อเปิดใช้งานงานตั้งเวลา pg_cron'
+                      }
+                      disabled={togglingCron || cronFetching || !cronStatus.extension_installed}
+                      onClick={() => void handleToggleCron()}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[#6D28D9] focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed ${
+                        cronStatus.enabled
+                          ? 'bg-[#6D28D9]'
+                          : 'bg-slate-300 dark:bg-slate-600'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                          cronStatus.enabled ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={cronFetching || togglingCron}
+                  onClick={() => void handleRefetchCron()}
+                  className="bma-btn-outline text-xs py-1.5"
+                >
+                  <i className={`fa-solid ${cronFetching ? 'fa-spinner fa-spin' : 'fa-rotate'}`} />
+                  <span>{cronFetching ? 'กำลังตรวจสอบ...' : 'ตรวจสอบสถานะจาก Supabase'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#F3EEFF] dark:bg-violet-950/30 border border-[#E4DCF5] dark:border-[#3B2D66] px-4 py-3 text-xs text-violet-950 dark:text-violet-200 leading-relaxed flex items-start gap-2.5">
+              <i className="fa-solid fa-circle-info mt-0.5 text-[#6D28D9] dark:text-violet-300" />
+              <p>
+                หน้าเว็บคำนวณสถานะสด Realtime จากวันปัจจุบันผ่าน View <code>v_vehicles_enriched</code> อยู่แล้ว
+                (แม้ปิด <code>pg_cron</code> หน้าเว็บก็ยังแสดงผลถูกต้อง) ส่วน <code>pg_cron</code> ใช้ซิงก์คอลัมน์จริงทุกเที่ยงคืนเพื่อให้ดัชนีตรงกัน —
+                ผู้ดูแลสามารถทดลองเปิด/ปิดเพื่อเปรียบเทียบประสิทธิภาพได้ด้วยตัวเอง
+              </p>
             </div>
 
             {cronIsError ? (
               <div className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/35 px-4 py-3 text-xs text-rose-800 dark:text-rose-200">
                 <i className="fa-solid fa-triangle-exclamation mr-1.5" />
                 ไม่สามารถตรวจสอบสถานะ pg_cron ได้:{' '}
-                {cronError instanceof Error ? cronError.message : 'กรุณาตรวจสอบว่าได้รัน Migration 004 แล้ว'}
+                {cronError instanceof Error ? cronError.message : 'กรุณาตรวจสอบว่าได้รัน Migration 006 แล้ว'}
               </div>
             ) : cronStatus ? (
-              <div className="rounded-xl bg-slate-50 dark:bg-[#163024] border border-slate-200/80 dark:border-[#244737] p-4 text-xs space-y-1.5">
-                <p>
-                  <strong>Extension <code>pg_cron</code>:</strong>{' '}
-                  {cronStatus.installed ? (
-                    <span className="text-emerald-700 dark:text-emerald-300 font-bold">ติดตั้งแล้ว</span>
+              <div className="space-y-3">
+                <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-4 text-xs grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <p className="text-slate-500 dark:text-slate-400">Extension <code>pg_cron</code></p>
+                    <p className="mt-1">
+                      {cronStatus.extension_installed ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                          <i className="fa-solid fa-circle-check text-[10px]" />
+                          ติดตั้งแล้ว
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                          <i className="fa-solid fa-triangle-exclamation text-[10px]" />
+                          ยังไม่เปิดใช้งาน
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500 dark:text-slate-400">สถานะงานตั้งเวลา (Job)</p>
+                    <p className="mt-1">
+                      {cronStatus.enabled ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                          <i className="fa-solid fa-bolt text-[10px]" />
+                          เปิดใช้งานอยู่ · 00:00 น. ทุกวัน
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                          ปิดใช้งานอยู่
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500 dark:text-slate-400">Job ID / Schedule</p>
+                    <p className="mt-1 font-mono font-bold text-slate-700 dark:text-slate-200">
+                      #{cronStatus.job_id ?? '-'} · {cronStatus.schedule || '-'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Recent Runs Table */}
+                <div className="space-y-2">
+                  <h3 className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                    <i className="fa-solid fa-list-check text-[#6D28D9] dark:text-violet-300" />
+                    ประวัติการรันงานตั้งเวลาล่าสุด (<code>cron.job_run_details</code>)
+                  </h3>
+                  {cronStatus.recent_runs.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[#E4DCF5] dark:border-[#3B2D66] px-4 py-4 text-center text-xs text-slate-400">
+                      ยังไม่มีประวัติการรันงานตั้งเวลาใน <code>cron.job_run_details</code>
+                    </div>
                   ) : (
-                    <span className="text-amber-700 dark:text-amber-300 font-bold">
-                      ยังไม่ได้เปิดใช้งาน (สามารถเปิดได้ที่ Supabase Dashboard → Database → Extensions → pg_cron แล้วรัน Migration 004 ซ้ำ)
-                    </span>
+                    <div className="overflow-x-auto rounded-xl border border-[#E4DCF5] dark:border-[#3B2D66]">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-[#F3EEFF] dark:bg-[#251C42] font-bold text-violet-950 dark:text-violet-200">
+                          <tr>
+                            <th className="px-3 py-2">เวลาเริ่ม (พ.ศ.)</th>
+                            <th className="px-3 py-2">เวลาสิ้นสุด</th>
+                            <th className="px-3 py-2">สถานะ</th>
+                            <th className="px-3 py-2 text-right">ระยะเวลา</th>
+                            <th className="px-3 py-2">ข้อความตอบกลับ</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-violet-100/70 dark:divide-[#3B2D66]">
+                          {cronStatus.recent_runs.map((run) => {
+                            const isSuccess = run.status?.toLowerCase() === 'succeeded';
+                            const isFailed = run.status?.toLowerCase() === 'failed';
+                            return (
+                              <tr key={run.runid} className="hover:bg-[#FAF8FF] dark:hover:bg-white/5">
+                                <td className="px-3 py-2 font-mono whitespace-nowrap text-slate-600 dark:text-slate-300">
+                                  {run.start_time ? formatThaiDateTime(run.start_time, { showSeconds: true }) : '-'}
+                                </td>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap text-slate-500">
+                                  {run.end_time ? formatThaiDateTime(run.end_time, { showSeconds: true }) : '-'}
+                                </td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                                      isSuccess
+                                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                        : isFailed
+                                          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    }`}
+                                  >
+                                    {run.status || '-'}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 font-mono text-right whitespace-nowrap text-slate-600 dark:text-slate-300">
+                                  {run.duration_ms != null ? `${run.duration_ms} ms` : '-'}
+                                </td>
+                                <td className="px-3 py-2 font-mono text-[11px] text-slate-500 max-w-xs truncate" title={run.return_message || ''}>
+                                  {run.return_message || '-'}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
-                </p>
-                <p>
-                  <strong>Job:</strong> <code>{cronStatus.jobname}</code> ·{' '}
-                  <strong>Schedule:</strong> <code>{cronStatus.schedule || '-'}</code> ·{' '}
-                  <strong>สถานะ:</strong>{' '}
-                  {cronStatus.active ? (
-                    <span className="text-emerald-700 dark:text-emerald-300 font-bold">Active</span>
-                  ) : (
-                    <span className="text-slate-500 font-bold">
-                      Inactive (วิว <code>v_vehicles_enriched</code> คำนวณสถานะสดทุก Query อยู่แล้ว)
-                    </span>
-                  )}
-                </p>
+                </div>
               </div>
             ) : (
               <p className="text-xs text-slate-400">
@@ -822,13 +1022,73 @@ export function SettingsPage() {
               </p>
             )}
           </section>
+
+          {/* Danger Zone: Transactional Data Reset (SuperAdmin Only) */}
+          {isSuper && (
+            <section className="rounded-2xl bg-white dark:bg-[#1B1430] border-2 border-rose-300/80 dark:border-rose-800/70 overflow-hidden shadow-xs">
+              <div className="px-5 py-3.5 bg-rose-50 dark:bg-rose-950/35 border-b border-rose-200 dark:border-rose-800/70 flex items-center gap-2 text-sm font-extrabold text-rose-700 dark:text-rose-300">
+                <i className="fa-solid fa-triangle-exclamation" />
+                <span>พื้นที่อันตราย (Danger Zone) — ล้างข้อมูลทดสอบเพื่อเริ่มใช้งานจริง</span>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-900/60 p-3.5 space-y-1.5">
+                    <p className="font-extrabold text-rose-700 dark:text-rose-300 flex items-center gap-1.5">
+                      <i className="fa-solid fa-trash-can" />
+                      ข้อมูลที่จะถูกลบออกทั้งหมด (ไม่สามารถกู้คืนได้)
+                    </p>
+                    <ul className="list-disc list-inside text-slate-700 dark:text-slate-300 space-y-0.5">
+                      <li>ข้อมูลยานพาหนะและทรัพย์สินทั้งหมด (<code>vehicles</code>)</li>
+                      <li>ประวัติกิจกรรมต่อภาษี / ซ่อมบำรุง (<code>vehicle_activities</code>)</li>
+                      <li>รายการเรือผูกเสาทั้งหมด (<code>mooring_pole_vessels</code>)</li>
+                      <li>สถานะการอ่านแจ้งเตือน (<code>notification_reads</code>) และบันทึกประวัติ (<code>audit_logs</code>)</li>
+                      <li>รีเซ็ตเลขรันอัตโนมัติ (<code>VH0001</code>, <code>ACT0001</code>) กลับเป็น 1</li>
+                    </ul>
+                  </div>
+
+                  <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3.5 space-y-1.5">
+                    <p className="font-extrabold text-[#6D28D9] dark:text-violet-300 flex items-center gap-1.5">
+                      <i className="fa-solid fa-shield-halved" />
+                      ข้อมูลที่จะถูกเก็บรักษาไว้ไม่ถูกลบ
+                    </p>
+                    <ul className="list-disc list-inside text-slate-700 dark:text-slate-300 space-y-0.5">
+                      <li>รายการ Dropdown ประเภทยานพาหนะ (<code>vehicle_types</code>)</li>
+                      <li>การตั้งค่าระบบและลิงก์ Google Drive Bridge (<code>app_settings</code>)</li>
+                    </ul>
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300 pt-1">
+                      <i className="fa-solid fa-hard-drive mr-1" />
+                      หมายเหตุ: ไฟล์เอกสารที่อัปโหลดไปแล้วบน Google Drive จะไม่ถูกลบอัตโนมัติ ผู้ดูแลสามารถเข้าไปจัดการลบด้วยตนเองใน Google Drive ได้หากต้องการ
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-rose-200/70 dark:border-rose-900/50">
+                  <p className="text-slate-500 dark:text-slate-400">
+                    สงวนสิทธิ์เฉพาะผู้ดูแลระบบสูงสุด (SuperAdmin) และต้องพิมพ์คำยืนยัน <strong>&ldquo;ลบข้อมูล&rdquo;</strong> ก่อนดำเนินการ
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetConfirmText('');
+                      setResetModalOpen(true);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold transition inline-flex items-center gap-2 shadow-xs"
+                  >
+                    <i className="fa-solid fa-broom" />
+                    <span>ล้างข้อมูลทดสอบในฐานข้อมูล</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
         </div>
       )}
 
       {/* Tab 5: Audit Logs */}
       {activeTab === 'audit' && (
-        <section className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] overflow-hidden shadow-xs">
-          <div className="p-4 border-b border-slate-200/80 dark:border-[#244737] space-y-3">
+        <section className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] overflow-hidden shadow-xs">
+          <div className="p-4 border-b border-[#E4DCF5] dark:border-[#3B2D66] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5 flex-1">
                 <div className="relative flex-1 min-w-[200px] max-w-sm">
@@ -862,7 +1122,7 @@ export function SettingsPage() {
                       setAuditSearch('');
                       setAuditActionFilter('all');
                     }}
-                    className="text-xs font-bold text-[#00744B] dark:text-emerald-400 hover:underline"
+                    className="text-xs font-bold text-[#6D28D9] dark:text-violet-300 hover:underline"
                   >
                     ล้างตัวกรอง
                   </button>
@@ -915,7 +1175,7 @@ export function SettingsPage() {
               </div>
             ) : (
               <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 dark:bg-[#163024] font-bold text-slate-600 dark:text-emerald-200">
+                <thead className="bg-[#F3EEFF] dark:bg-[#251C42] font-bold text-violet-950 dark:text-violet-200">
                   <tr>
                     <th className="px-4 py-3">วันเวลา (พ.ศ.)</th>
                     <th className="px-4 py-3">ผู้ดำเนินการ</th>
@@ -925,11 +1185,11 @@ export function SettingsPage() {
                     <th className="px-4 py-3 text-right">ดู</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-[#244737]">
+                <tbody className="divide-y divide-violet-100/70 dark:divide-[#3B2D66]">
                   {filteredAuditLogs.map((log) => {
                     const payloadStr = JSON.stringify(log.payload || {});
                     return (
-                      <tr key={log.id} className="hover:bg-slate-50/70 dark:hover:bg-white/5">
+                      <tr key={log.id} className="hover:bg-[#FAF8FF] dark:hover:bg-white/5">
                         <td className="px-4 py-2.5 font-mono whitespace-nowrap text-slate-500">
                           {formatThaiDateTime(log.created_at, { showSeconds: true })}
                         </td>
@@ -937,7 +1197,7 @@ export function SettingsPage() {
                           {log.actor_name || '-'}
                         </td>
                         <td className="px-4 py-2.5">
-                          <span className="px-2 py-0.5 rounded-md font-mono text-[11px] font-bold bg-emerald-500/12 text-[#00744B] dark:text-emerald-300">
+                          <span className="px-2 py-0.5 rounded-md font-mono text-[11px] font-bold bg-violet-500/12 text-[#6D28D9] dark:text-violet-300">
                             {log.action}
                           </span>
                         </td>
@@ -956,7 +1216,7 @@ export function SettingsPage() {
                             type="button"
                             onClick={() => setInspectingLog(log)}
                             title="ดูข้อมูล Payload เต็ม"
-                            className="w-7 h-7 rounded-lg border border-slate-200 dark:border-[#244737] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 inline-flex items-center justify-center"
+                            className="w-7 h-7 rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] hover:bg-violet-50 dark:hover:bg-[#251C42] text-slate-600 dark:text-slate-300 inline-flex items-center justify-center"
                           >
                             <i className="fa-regular fa-eye text-[11px]" />
                           </button>
@@ -970,6 +1230,94 @@ export function SettingsPage() {
           </div>
         </section>
       )}
+
+      {/* Transactional Data Reset Confirmation Modal */}
+      <ResponsiveModal
+        open={resetModalOpen}
+        onClose={() => {
+          if (!resettingData) setResetModalOpen(false);
+        }}
+        title="ยืนยันการล้างข้อมูลทดสอบในฐานข้อมูล"
+        subtitle="การดำเนินการนี้ไม่สามารถย้อนกลับได้ (RPC vehicleapp.fn_reset_transactional_data)"
+        icon="fa-triangle-exclamation"
+        size="md"
+        preventBackdropClose={resettingData}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={resettingData}
+              onClick={() => setResetModalOpen(false)}
+              className="bma-btn-outline"
+            >
+              ยกเลิก
+            </button>
+            <button
+              type="button"
+              disabled={resetConfirmText.trim() !== 'ลบข้อมูล' || resettingData}
+              onClick={() => void handleConfirmResetData()}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-extrabold transition inline-flex items-center gap-2"
+            >
+              <i className={`fa-solid ${resettingData ? 'fa-spinner fa-spin' : 'fa-trash-can'}`} />
+              <span>{resettingData ? 'กำลังล้างข้อมูล...' : 'ยืนยันล้างข้อมูลถาวร'}</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          {health && (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/70 p-3">
+                <p className="text-[11px] text-rose-700 dark:text-rose-300 font-semibold">
+                  ยานพาหนะที่จะถูกลบ
+                </p>
+                <p className="text-lg font-extrabold text-rose-700 dark:text-rose-200 mt-0.5">
+                  {health.vehicles_count.toLocaleString('th-TH')} รายการ
+                </p>
+              </div>
+              <div className="rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/70 p-3">
+                <p className="text-[11px] text-rose-700 dark:text-rose-300 font-semibold">
+                  กิจกรรมที่จะถูกลบ
+                </p>
+                <p className="text-lg font-extrabold text-rose-700 dark:text-rose-200 mt-0.5">
+                  {health.activities_count.toLocaleString('th-TH')} รายการ
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  ประเภทยานพาหนะ (เก็บรักษาไว้)
+                </p>
+                <p className="text-sm font-extrabold text-[#6D28D9] dark:text-violet-300 mt-0.5">
+                  {health.vehicle_types_count.toLocaleString('th-TH')} ประเภท
+                </p>
+              </div>
+              <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  ตั้งค่าระบบ &amp; Drive (เก็บรักษาไว้)
+                </p>
+                <p className="text-sm font-extrabold text-[#6D28D9] dark:text-violet-300 mt-0.5">
+                  {health.settings_count.toLocaleString('th-TH')} รายการ
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <label htmlFor="reset-confirm-phrase" className="bma-label text-rose-700 dark:text-rose-300">
+              กรุณาพิมพ์คำว่า <strong className="font-mono px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/60">ลบข้อมูล</strong> ให้ตรงทุกตัวอักษรเพื่อยืนยัน *
+            </label>
+            <input
+              id="reset-confirm-phrase"
+              type="text"
+              value={resetConfirmText}
+              onChange={(e) => setResetConfirmText(e.target.value)}
+              placeholder="พิมพ์คำว่า ลบข้อมูล"
+              autoComplete="off"
+              className="bma-input border-rose-300 dark:border-rose-700 focus:ring-rose-500"
+            />
+          </div>
+        </div>
+      </ResponsiveModal>
 
       {/* Audit Log Payload JSON Modal */}
       <ResponsiveModal
@@ -992,18 +1340,18 @@ export function SettingsPage() {
         {inspectingLog && (
           <div className="space-y-3 text-xs">
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#163024]">
+              <div className="p-2.5 rounded-xl bg-[#FAF8FF] dark:bg-[#251C42]">
                 <p className="text-[11px] text-slate-500">ตาราง (Entity Type)</p>
                 <p className="font-mono font-bold mt-0.5">{inspectingLog.entity_type}</p>
               </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#163024]">
+              <div className="p-2.5 rounded-xl bg-[#FAF8FF] dark:bg-[#251C42]">
                 <p className="text-[11px] text-slate-500">รหัสอ้างอิง (Entity ID)</p>
                 <p className="font-mono font-bold mt-0.5 break-all">{inspectingLog.entity_id || '-'}</p>
               </div>
             </div>
             <div>
               <p className="bma-label">Payload JSON</p>
-              <pre className="p-3 rounded-xl bg-slate-900 text-emerald-300 font-mono text-[11px] overflow-x-auto max-h-72">
+              <pre className="p-3 rounded-xl bg-[#120D1F] text-violet-300 font-mono text-[11px] overflow-x-auto max-h-72">
                 {JSON.stringify(inspectingLog.payload || {}, null, 2)}
               </pre>
             </div>

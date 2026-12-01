@@ -85,9 +85,9 @@ export function ResponsiveModal({
       className="fixed inset-0 flex items-end sm:items-center justify-center bg-slate-950/65 backdrop-blur-xs p-0 sm:p-4"
     >
       <div
-        className={`w-full ${SIZE_CLASSES[size]} max-h-[94dvh] sm:max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200 dark:border-[#244737] shadow-2xl overflow-hidden`}
+        className={`w-full ${SIZE_CLASSES[size]} max-h-[94dvh] sm:max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] shadow-2xl overflow-hidden`}
       >
-        <div className="px-5 py-4 bg-gradient-to-r from-[#00351B] via-[#005B2E] to-[#00744B] border-b-2 border-[#F6DE51] text-white flex items-center justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#A78BFA] border-b-2 border-[#F6DE51] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             {icon && (
               <div className="w-9 h-9 rounded-xl bg-white/15 border border-[#F6DE51]/40 flex items-center justify-center shrink-0 text-[#F6DE51]">
@@ -96,7 +96,7 @@ export function ResponsiveModal({
             )}
             <div className="min-w-0">
               <h3 className="font-extrabold text-base leading-tight truncate">{title}</h3>
-              {subtitle && <p className="text-xs text-emerald-100/90 truncate mt-0.5">{subtitle}</p>}
+              {subtitle && <p className="text-xs text-violet-100/90 truncate mt-0.5">{subtitle}</p>}
             </div>
           </div>
           <button
@@ -113,7 +113,7 @@ export function ResponsiveModal({
         <div className="flex-1 overflow-y-auto p-5">{children}</div>
 
         {footer && (
-          <div className="px-5 py-3.5 bg-slate-50 dark:bg-[#163024] border-t border-slate-200 dark:border-[#244737] flex items-center justify-end gap-2 shrink-0">
+          <div className="px-5 py-3.5 bg-[#FAF8FF] dark:bg-[#251C42] border-t border-[#E4DCF5] dark:border-[#3B2D66] flex items-center justify-end gap-2 shrink-0">
             {footer}
           </div>
         )}

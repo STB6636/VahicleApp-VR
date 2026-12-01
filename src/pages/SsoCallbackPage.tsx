@@ -59,9 +59,9 @@ export function SsoCallbackPage() {
   }, [location.hash, location.search, navigate]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#00351B] via-[#005B2E] to-[#00744B] px-4">
-      <div className="w-full max-w-md rounded-3xl bg-white/95 dark:bg-slate-900/95 p-8 text-center shadow-2xl border border-emerald-500/30">
-        <div className="w-16 h-16 mx-auto mb-5 rounded-2xl bg-gradient-to-br from-[#005B2E] to-[#00A368] text-[#F6DE51] flex items-center justify-center shadow-lg">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#24124A] via-[#3B1E75] to-[#532C9E] px-4">
+      <div className="w-full max-w-md rounded-3xl bg-white/95 dark:bg-[#1B1430]/95 p-8 text-center shadow-2xl border border-violet-400/30">
+        <div className="w-16 h-16 mx-auto mb-5 rounded-2xl bg-gradient-to-br from-[#5B21B6] to-[#7C3AED] text-[#F6DE51] flex items-center justify-center shadow-lg">
           <i className="fa-solid fa-circle-notch fa-spin text-2xl" />
         </div>
         <h1 className="text-lg font-extrabold text-slate-800 dark:text-white">

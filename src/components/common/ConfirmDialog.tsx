@@ -39,8 +39,8 @@ const WARNING_TONE_CLASSES: Record<
     defaultIcon: 'fa-solid fa-shield-halved',
   },
   info: {
-    box: 'bg-emerald-50/75 dark:bg-emerald-950/35 border-emerald-200/80 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200',
-    icon: 'text-[#00744B] dark:text-emerald-400',
+    box: 'bg-[#F3EEFF] dark:bg-violet-950/35 border-[#E4DCF5] dark:border-violet-800/60 text-violet-900 dark:text-violet-200',
+    icon: 'text-[#6D28D9] dark:text-violet-300',
     defaultIcon: 'fa-solid fa-shield-halved',
   },
 };
@@ -95,10 +95,10 @@ export function ConfirmDialog() {
   const maxWidthKey = options.maxWidth ?? (isLogout ? 'sm' : options.changes?.some((c) => c.monospace) ? 'lg' : 'md');
   const topBarClass = isDanger
     ? 'bg-gradient-to-r from-rose-500 to-red-600'
-    : 'bg-gradient-to-r from-[#005B2E] via-[#00744B] to-[#00C08A]';
+    : 'bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#A78BFA]';
   const iconBadgeClass = isDanger
     ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400 ring-1 ring-rose-500/20'
-    : 'bg-emerald-500/12 text-[#00744B] dark:text-emerald-300 ring-1 ring-emerald-500/20';
+    : 'bg-violet-500/12 text-[#6D28D9] dark:text-violet-300 ring-1 ring-violet-500/20';
 
   const iconClass = normalizeFaClass(options.icon, getDefaultIcon(variant));
   const confirmBtnIconClass = options.confirmIcon
@@ -131,7 +131,7 @@ export function ConfirmDialog() {
       className="fixed inset-0 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
     >
       <div
-        className={`bma-confirm-enter w-full ${WIDTH_CLASSES[maxWidthKey]} rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/90 dark:border-[#244737] shadow-2xl overflow-hidden`}
+        className={`bma-confirm-enter w-full ${WIDTH_CLASSES[maxWidthKey]} rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] shadow-2xl overflow-hidden`}
       >
         {/* Subtle 4px top accent line (Headerless Unified Card) */}
         <div className={`h-1 w-full ${topBarClass}`} />
@@ -167,8 +167,8 @@ export function ConfirmDialog() {
             )}
 
             {options.userCard && (
-              <div className="mt-4 rounded-xl bg-slate-50/90 dark:bg-[#163024] border border-slate-200/80 dark:border-[#244737] p-3 flex items-center gap-3 text-left">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#00744B] to-[#00A368] text-white font-extrabold text-sm flex items-center justify-center shrink-0">
+              <div className="mt-4 rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3 flex items-center gap-3 text-left">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#5B21B6] to-[#7C3AED] text-white font-extrabold text-sm flex items-center justify-center shrink-0">
                   {options.userCard.initials}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -176,7 +176,7 @@ export function ConfirmDialog() {
                     {options.userCard.name}
                   </div>
                   <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-[#00744B] dark:text-emerald-300 shrink-0">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/15 text-[#6D28D9] dark:text-violet-300 shrink-0">
                       {options.userCard.role}
                     </span>
                     {options.userCard.org && (
@@ -247,12 +247,12 @@ export function ConfirmDialog() {
             )}
 
             {options.targetCard && (
-              <div className="mt-4 rounded-xl bg-slate-50/90 dark:bg-[#163024] border border-slate-200/80 dark:border-[#244737] p-3.5 flex items-center gap-3">
+              <div className="mt-4 rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3.5 flex items-center gap-3">
                 <div
                   className={`w-10 h-10 rounded-xl ${
                     isDanger
                       ? 'bg-rose-500/12 text-rose-600 dark:text-rose-400'
-                      : 'bg-emerald-500/12 text-[#00744B] dark:text-emerald-300'
+                      : 'bg-violet-500/12 text-[#6D28D9] dark:text-violet-300'
                   } flex items-center justify-center shrink-0`}
                 >
                   <i className={normalizeFaClass(options.targetCard.icon, 'fa-solid fa-circle-info')} />
@@ -287,7 +287,7 @@ export function ConfirmDialog() {
                   return (
                     <div
                       key={`${item.keyName || item.label}-${idx}`}
-                      className="rounded-xl bg-slate-50/90 dark:bg-[#163024] border border-slate-200/80 dark:border-[#244737] p-3 space-y-1.5"
+                      className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3 space-y-1.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-extrabold text-slate-800 dark:text-white">
@@ -318,12 +318,12 @@ export function ConfirmDialog() {
                       </div>
 
                       <div className="flex items-start gap-2">
-                        <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-[#00744B] dark:text-emerald-300 mt-0.5">
+                        <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold bg-violet-500/15 text-[#6D28D9] dark:text-violet-300 mt-0.5">
                           ใหม่
                         </span>
                         {hasNew ? (
                           <span
-                            className={`${valueFontClass} font-bold text-[#00744B] dark:text-emerald-300`}
+                            className={`${valueFontClass} font-bold text-[#6D28D9] dark:text-violet-300`}
                           >
                             {item.newValue}
                           </span>
@@ -354,7 +354,7 @@ export function ConfirmDialog() {
 
         {/* Unified Action Footer */}
         <div
-          className={`px-6 py-4 bg-slate-50/75 dark:bg-[#163024]/65 border-t border-slate-100 dark:border-[#244737] ${
+          className={`px-6 py-4 bg-[#FAF8FF] dark:bg-[#251C42]/70 border-t border-[#E4DCF5] dark:border-[#3B2D66] ${
             isLogout ? 'grid grid-cols-2 gap-2.5' : 'flex items-center justify-end gap-2.5'
           }`}
         >
@@ -364,8 +364,8 @@ export function ConfirmDialog() {
             onClick={() => respond(false)}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition inline-flex items-center justify-center gap-1.5 ${
               isDanger
-                ? 'border-2 border-[#00744B]/35 dark:border-emerald-500/35 bg-white dark:bg-[#11231B] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 focus:outline-none focus:ring-2 focus:ring-[#00744B]/40'
-                : 'border border-slate-300 dark:border-[#244737] bg-white dark:bg-[#11231B] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 focus:outline-none focus:ring-2 focus:ring-slate-300 dark:focus:ring-emerald-500/30'
+                ? 'border-2 border-[#6D28D9]/35 dark:border-violet-400/35 bg-white dark:bg-[#1B1430] text-slate-700 dark:text-slate-200 hover:bg-violet-50 dark:hover:bg-white/5 focus:outline-none focus:ring-2 focus:ring-[#6D28D9]/40'
+                : 'border border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430] text-slate-700 dark:text-slate-200 hover:bg-violet-50 dark:hover:bg-white/5 focus:outline-none focus:ring-2 focus:ring-violet-300 dark:focus:ring-violet-500/30'
             }`}
           >
             <span>{cancelLabel}</span>
@@ -378,7 +378,7 @@ export function ConfirmDialog() {
             className={`px-4 py-2 rounded-xl text-xs font-bold text-white shadow-sm transition inline-flex items-center justify-center gap-1.5 focus:outline-none focus:ring-2 ${
               isDanger || isLogout
                 ? 'bg-rose-600 hover:bg-rose-700 focus:ring-rose-500/50'
-                : 'bg-[#00744B] hover:bg-[#005B2E] focus:ring-[#00744B]/50'
+                : 'bg-[#6D28D9] hover:bg-[#5B21B6] focus:ring-[#6D28D9]/50'
             }`}
           >
             <i className={confirmBtnIconClass} />

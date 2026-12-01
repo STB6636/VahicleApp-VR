@@ -100,7 +100,7 @@ export function ReportsPage() {
   };
 
   const summaryItems = [
-    { label: 'ทั้งหมด', value: summary.total, tone: 'text-emerald-700 dark:text-emerald-300' },
+    { label: 'ทั้งหมด', value: summary.total, tone: 'text-[#6D28D9] dark:text-violet-300' },
     { label: 'ปกติ', value: summary.normal, tone: 'text-emerald-600 dark:text-emerald-400' },
     { label: 'กำลังจะหมดอายุ', value: summary.warning, tone: 'text-amber-600 dark:text-amber-400' },
     { label: 'ซ่อมฯ/กำลังหมดอายุ', value: summary.maintenance_warning, tone: 'text-amber-600 dark:text-amber-400' },
@@ -114,7 +114,7 @@ export function ReportsPage() {
   return (
     <div className="space-y-5">
       {/* Filter & Export Bar (hidden on print) */}
-      <div className="print:hidden rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] p-5 space-y-4">
+      <div className="print:hidden rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-extrabold text-base text-slate-800 dark:text-white">
@@ -130,7 +130,7 @@ export function ReportsPage() {
               type="button"
               disabled={exportingExcel || all.length === 0}
               onClick={() => void handleExportExcel()}
-              className="bma-btn-outline border-emerald-600/40 text-[#00744B] dark:text-emerald-300 text-xs"
+              className="bma-btn-outline border-violet-600/40 text-[#6D28D9] dark:text-violet-300 text-xs"
             >
               <i className={`fa-solid ${exportingExcel ? 'fa-spinner fa-spin' : 'fa-file-excel'}`} />
               <span>{exportingExcel ? 'กำลังสร้าง Excel...' : 'ส่งออก Excel (.xlsx)'}</span>
@@ -147,7 +147,7 @@ export function ReportsPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-[#244737]">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-[#E4DCF5] dark:border-[#3B2D66]">
           <div>
             <label className="bma-label">กลุ่มยานพาหนะ</label>
             <select
@@ -196,16 +196,16 @@ export function ReportsPage() {
       </div>
 
       {/* Printable A4 Report Sheet */}
-      <div className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] p-6 print:border-0 print:rounded-none print:p-0 print:bg-white print:text-slate-900 space-y-6">
+      <div className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-6 print:border-0 print:rounded-none print:p-0 print:bg-white print:text-slate-900 space-y-6">
         {/* Official BMA A4 Header */}
-        <header className="border-b-2 border-[#00744B] pb-4 flex items-start justify-between gap-4">
+        <header className="border-b-2 border-[#6D28D9] pb-4 flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#005B2E] to-[#00744B] border-2 border-[#F6DE51] flex flex-col items-center justify-center text-white shrink-0 shadow-xs">
+            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#5B21B6] to-[#7C3AED] border-2 border-[#F6DE51] flex flex-col items-center justify-center text-white shrink-0 shadow-xs">
               <i className="fa-solid fa-landmark text-lg text-[#F6DE51]" />
               <span className="text-[9px] font-extrabold tracking-wider mt-0.5">กทม.</span>
             </div>
             <div>
-              <p className="text-xs font-bold text-[#00744B] dark:text-emerald-400 print:text-[#00744B]">
+              <p className="text-xs font-bold text-[#6D28D9] dark:text-violet-300 print:text-[#6D28D9]">
                 {settings.reportHeaderOrg}
                 {settings.reportHeaderSub ? ` · ${settings.reportHeaderSub}` : ''}
               </p>
@@ -236,7 +236,7 @@ export function ReportsPage() {
             {summaryItems.map((item) => (
               <div
                 key={item.label}
-                className="rounded-xl border border-slate-200 dark:border-[#244737] print:border-slate-300 bg-slate-50/70 dark:bg-[#163024] print:bg-slate-50 px-2.5 py-2 text-center"
+                className="rounded-xl border border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-300 bg-[#FAF8FF] dark:bg-[#251C42] print:bg-slate-50 px-2.5 py-2 text-center"
               >
                 <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 print:text-slate-600 leading-tight min-h-[24px] flex items-center justify-center">
                   {item.label}
@@ -263,8 +263,8 @@ export function ReportsPage() {
             {/* Section 1: Cars Report (ส่วนราชการ -> ประเภท -> สถานะ) */}
             {(category === 'all' || category === 'car') && (
               <section className="space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-200 dark:border-[#244737] print:border-slate-300 pb-2">
-                  <h2 className="text-sm font-extrabold text-[#00744B] dark:text-emerald-300 print:text-[#00744B] flex items-center gap-2">
+                <div className="flex items-center justify-between border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-300 pb-2">
+                  <h2 className="text-sm font-extrabold text-[#6D28D9] dark:text-violet-300 print:text-[#6D28D9] flex items-center gap-2">
                     <i className="fa-solid fa-car-side" />
                     <span>ส่วนที่ 1: รายงานรถราชการ ({cars.length} คัน)</span>
                   </h2>
@@ -275,12 +275,12 @@ export function ReportsPage() {
                 ) : (
                   carGroups.map((deptGrp) => (
                     <div key={deptGrp.department} className="space-y-3">
-                      <h3 className="text-xs font-extrabold text-slate-800 dark:text-white print:text-slate-900 bg-emerald-500/10 print:bg-slate-100 px-3 py-1.5 rounded-lg">
+                      <h3 className="text-xs font-extrabold text-slate-800 dark:text-white print:text-slate-900 bg-violet-500/10 print:bg-slate-100 px-3 py-1.5 rounded-lg">
                         ส่วนราชการ: {deptGrp.department}
                       </h3>
                       {deptGrp.types.map((typeGrp) => (
                         <div key={typeGrp.vehicleTypeName} className="pl-2 sm:pl-4 space-y-2.5">
-                          <p className="text-xs font-bold text-slate-700 dark:text-emerald-200 print:text-slate-800">
+                          <p className="text-xs font-bold text-slate-700 dark:text-violet-200 print:text-slate-800">
                             ประเภท: {typeGrp.vehicleTypeName}
                           </p>
                           {typeGrp.statuses.map((stGrp) => (
@@ -293,31 +293,31 @@ export function ReportsPage() {
                                   จำนวน {stGrp.rows.length} คัน
                                 </span>
                               </div>
-                              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#244737] print:border-slate-400 print:rounded-none">
+                              <div className="overflow-x-auto rounded-xl border border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400 print:rounded-none">
                                 <table className="w-full text-xs text-left border-collapse">
-                                  <thead className="bg-slate-50 dark:bg-[#163024] print:bg-slate-100 text-slate-700 dark:text-emerald-200 print:text-slate-900 font-bold">
+                                  <thead className="bg-[#F3EEFF] dark:bg-[#251C42] print:bg-slate-100 text-violet-950 dark:text-violet-200 print:text-slate-900 font-bold">
                                     <tr>
-                                      <th className="px-3 py-2 w-12 text-center border-b border-slate-200 dark:border-[#244737] print:border-slate-400">
+                                      <th className="px-3 py-2 w-12 text-center border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400">
                                         ลำดับ
                                       </th>
-                                      <th className="px-3 py-2 border-b border-slate-200 dark:border-[#244737] print:border-slate-400">
+                                      <th className="px-3 py-2 border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400">
                                         ทะเบียน
                                       </th>
-                                      <th className="px-3 py-2 border-b border-slate-200 dark:border-[#244737] print:border-slate-400">
+                                      <th className="px-3 py-2 border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400">
                                         จังหวัด
                                       </th>
-                                      <th className="px-3 py-2 border-b border-slate-200 dark:border-[#244737] print:border-slate-400">
+                                      <th className="px-3 py-2 border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400">
                                         ผู้ดูแล
                                       </th>
-                                      <th className="px-3 py-2 border-b border-slate-200 dark:border-[#244737] print:border-slate-400 whitespace-nowrap">
+                                      <th className="px-3 py-2 border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400 whitespace-nowrap">
                                         สิ้นอายุภาษี
                                       </th>
-                                      <th className="px-3 py-2 border-b border-slate-200 dark:border-[#244737] print:border-slate-400 print:hidden">
+                                      <th className="px-3 py-2 border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400 print:hidden">
                                         สถานะ
                                       </th>
                                     </tr>
                                   </thead>
-                                  <tbody className="divide-y divide-slate-100 dark:divide-[#244737] print:divide-slate-300">
+                                  <tbody className="divide-y divide-violet-100/70 dark:divide-[#3B2D66] print:divide-slate-300">
                                     {stGrp.rows.map((v, idx) => (
                                       <tr key={v.id}>
                                         <td className="px-3 py-1.5 text-center">{idx + 1}</td>
@@ -355,7 +355,7 @@ export function ReportsPage() {
             {/* Section 2: Vessels Report (ส่วนราชการ -> สถานะ) */}
             {(category === 'all' || category === 'vessel') && (
               <section className="space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-200 dark:border-[#244737] print:border-slate-300 pb-2">
+                <div className="flex items-center justify-between border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-300 pb-2">
                   <h2 className="text-sm font-extrabold text-sky-700 dark:text-sky-300 print:text-sky-900 flex items-center gap-2">
                     <i className="fa-solid fa-ship" />
                     <span>ส่วนที่ 2: รายงานเรือราชการ ({vessels.length} ลำ)</span>
@@ -380,31 +380,31 @@ export function ReportsPage() {
                               จำนวน {stGrp.rows.length} ลำ
                             </span>
                           </div>
-                          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-[#244737] print:border-slate-400 print:rounded-none">
+                          <div className="overflow-x-auto rounded-xl border border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400 print:rounded-none">
                             <table className="w-full text-xs text-left border-collapse">
-                              <thead className="bg-slate-50 dark:bg-[#163024] print:bg-slate-100 text-slate-700 dark:text-emerald-200 print:text-slate-900 font-bold">
+                              <thead className="bg-[#F3EEFF] dark:bg-[#251C42] print:bg-slate-100 text-violet-950 dark:text-violet-200 print:text-slate-900 font-bold">
                                 <tr>
-                                  <th className="px-3 py-2 w-12 text-center border-b border-slate-200 dark:border-[#244737] print:border-slate-400">
+                                  <th className="px-3 py-2 w-12 text-center border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400">
                                     ลำดับ
                                   </th>
-                                  <th className="px-3 py-2 border-b border-slate-200 dark:border-[#244737] print:border-slate-400">
+                                  <th className="px-3 py-2 border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400">
                                     ชื่อเรือ
                                   </th>
-                                  <th className="px-3 py-2 border-b border-slate-200 dark:border-[#244737] print:border-slate-400">
+                                  <th className="px-3 py-2 border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400">
                                     ทะเบียน / เลขที่ใบอนุญาตเรือ
                                   </th>
-                                  <th className="px-3 py-2 border-b border-slate-200 dark:border-[#244737] print:border-slate-400">
+                                  <th className="px-3 py-2 border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400">
                                     ผู้ดูแล
                                   </th>
-                                  <th className="px-3 py-2 border-b border-slate-200 dark:border-[#244737] print:border-slate-400 whitespace-nowrap">
+                                  <th className="px-3 py-2 border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400 whitespace-nowrap">
                                     สิ้นอายุใบอนุญาต
                                   </th>
-                                  <th className="px-3 py-2 border-b border-slate-200 dark:border-[#244737] print:border-slate-400 print:hidden">
+                                  <th className="px-3 py-2 border-b border-[#E4DCF5] dark:border-[#3B2D66] print:border-slate-400 print:hidden">
                                     สถานะ
                                   </th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-slate-100 dark:divide-[#244737] print:divide-slate-300">
+                              <tbody className="divide-y divide-violet-100/70 dark:divide-[#3B2D66] print:divide-slate-300">
                                 {stGrp.rows.map((v, idx) => (
                                   <tr key={v.id}>
                                     <td className="px-3 py-1.5 text-center">{idx + 1}</td>

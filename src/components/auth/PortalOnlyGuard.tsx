@@ -46,8 +46,8 @@ export function PortalOnlyGuard({
 
   if (!hydrated) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#E7ECE9] dark:bg-[#0B132B] text-slate-700 dark:text-slate-200 px-4">
-        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#005B2E] to-[#00A368] text-white flex items-center justify-center shadow-lg mb-4 animate-pulse">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F5F2FB] dark:bg-[#120D1F] text-slate-700 dark:text-slate-200 px-4">
+        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#5B21B6] to-[#7C3AED] text-white flex items-center justify-center shadow-lg mb-4 animate-pulse">
           <i className="fa-solid fa-shield-halved text-2xl text-[#F6DE51]" />
         </div>
         <p className="font-bold text-base">กำลังตรวจสอบสิทธิ์จาก Portal SSO-VR...</p>

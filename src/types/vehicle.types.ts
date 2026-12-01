@@ -16,11 +16,25 @@ export type ActivityTypeCode =
   | 'DISPOSE'
   | 'RESTORE_NORMAL';
 
+export type AssetCategory = 'CAR' | 'VESSEL' | 'OTHER';
+
+export interface MooringPoleLinkedVessel {
+  id?: string;
+  vessel_vehicle_id?: string | null;
+  vessel_name?: string | null;
+  vessel_license_no?: string | null;
+  vessel_name_manual?: string | null;
+  vessel_license_no_manual?: string | null;
+  note?: string | null;
+  sort_order?: number;
+}
+
 export interface VehicleTypeRow {
   id: string;
   code: string;
   name_th: string;
   is_vessel: boolean;
+  asset_category?: AssetCategory;
   default_caretaker_position: string | null;
   icon_name: string;
   sort_order: number;
@@ -33,6 +47,7 @@ export interface VehicleTypeUpsertInput {
   code: string;
   name_th: string;
   is_vessel: boolean;
+  asset_category?: AssetCategory;
   default_caretaker_position: string | null;
   icon_name: string;
   sort_order?: number;
@@ -48,6 +63,36 @@ export interface CronStatusInfo {
   schedule: string | null;
 }
 
+export interface DailyCronRunDetail {
+  runid: number;
+  status: string;
+  return_message: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  duration_ms: number | null;
+}
+
+export interface DailyCronStatus {
+  extension_installed: boolean;
+  enabled: boolean;
+  job_id: number | null;
+  schedule: string | null;
+  command: string | null;
+  recent_runs: DailyCronRunDetail[];
+  checked_at: string;
+}
+
+export interface ResetTransactionalDataResult {
+  success: boolean;
+  deleted: {
+    vehicles: number;
+    activities: number;
+    mooring_pole_vessels: number;
+    notification_reads: number;
+    audit_logs: number;
+  };
+}
+
 export interface VehicleEnrichedRow {
   id: string;
   vehicle_code: string;
@@ -56,11 +101,16 @@ export interface VehicleEnrichedRow {
   vehicle_type_name: string;
   vehicle_type_sort_order?: number | null;
   is_vessel: boolean;
+  asset_category?: AssetCategory;
   vehicle_type_icon: string;
   license_plate: string | null;
   province: string | null;
   vessel_name: string | null;
   vessel_license_no: string | null;
+  asset_name?: string | null;
+  license_no?: string | null;
+  license_issue_date?: string | null;
+  license_doc_url?: string | null;
   vehicle_label: string;
   brand: string | null;
   model: string | null;
@@ -88,6 +138,8 @@ export interface VehicleEnrichedRow {
   attachment_folder_id: string | null;
   latest_file_url: string | null;
   remarks: string | null;
+  linked_vessels_count?: number;
+  linked_vessels?: MooringPoleLinkedVessel[];
   created_at: string;
   updated_at: string;
 }
@@ -98,6 +150,10 @@ export interface VehicleUpsertInput {
   province: string | null;
   vessel_name: string | null;
   vessel_license_no: string | null;
+  asset_name?: string | null;
+  license_no?: string | null;
+  license_issue_date?: string | null;
+  license_doc_url?: string | null;
   brand: string | null;
   model: string | null;
   model_year: number | null;
@@ -150,6 +206,7 @@ export interface RecordActivityInput {
   details?: string | null;
   file_url?: string | null;
   file_name?: string | null;
+  license_issue_date?: string | null;
 }
 
 export interface RecordActivityResult {

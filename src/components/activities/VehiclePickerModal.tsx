@@ -166,7 +166,7 @@ export function VehiclePickerModal({
             <button
               type="button"
               onClick={selectAllFiltered}
-              className="font-bold text-[#00744B] dark:text-emerald-400 hover:underline"
+              className="font-bold text-[#6D28D9] dark:text-violet-300 hover:underline"
             >
               เลือกทั้งหมดที่กรอง ({filtered.length})
             </button>
@@ -182,7 +182,7 @@ export function VehiclePickerModal({
           </div>
         )}
 
-        <div className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-[#244737] rounded-xl border border-slate-200 dark:border-[#244737]">
+        <div className="max-h-80 overflow-y-auto divide-y divide-violet-100/70 dark:divide-[#3B2D66] rounded-xl border border-[#E4DCF5] dark:border-[#3B2D66]">
           {filtered.length === 0 ? (
             <div className="py-10 text-center text-xs text-slate-400">
               ไม่พบยานพาหนะที่ตรงตามเงื่อนไขและสถานะของรายการนี้
@@ -196,22 +196,22 @@ export function VehiclePickerModal({
                   key={v.id}
                   type="button"
                   onClick={() => toggleId(v.id)}
-                  className={`w-full text-left px-3.5 py-2.5 flex items-center gap-3 transition hover:bg-slate-50 dark:hover:bg-white/5 ${
-                    checked ? 'bg-emerald-50/70 dark:bg-emerald-950/40' : ''
+                  className={`w-full text-left px-3.5 py-2.5 flex items-center gap-3 transition hover:bg-[#FAF8FF] dark:hover:bg-white/5 ${
+                    checked ? 'bg-violet-50/80 dark:bg-violet-950/40' : ''
                   }`}
                 >
                   {mode === 'multi' ? (
                     <span
                       className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 text-[10px] ${
                         checked
-                          ? 'bg-[#00744B] border-[#00744B] text-white'
+                          ? 'bg-[#6D28D9] border-[#6D28D9] text-white'
                           : 'border-slate-300 dark:border-slate-600'
                       }`}
                     >
                       {checked && <i className="fa-solid fa-check" />}
                     </span>
                   ) : (
-                    <span className="w-7 h-7 rounded-lg bg-emerald-500/12 text-[#00744B] dark:text-emerald-300 flex items-center justify-center shrink-0 text-xs">
+                    <span className="w-7 h-7 rounded-lg bg-violet-500/12 text-[#6D28D9] dark:text-violet-300 flex items-center justify-center shrink-0 text-xs">
                       <i className={`fa-solid ${v.is_vessel ? 'fa-ship' : 'fa-car-side'}`} />
                     </span>
                   )}

@@ -37,7 +37,7 @@ export async function buildVehicleReportWorkbookBuffer(
   const headerFill = {
     type: 'pattern' as const,
     pattern: 'solid' as const,
-    fgColor: { argb: 'FF00744B' },
+    fgColor: { argb: 'FF6D28D9' },
   };
   const headerFont = { name: 'Sarabun', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
   const bodyFont = { name: 'Sarabun', size: 11 };
@@ -56,7 +56,7 @@ export async function buildVehicleReportWorkbookBuffer(
       : 'รายงานสถานะการต่อภาษีและใบอนุญาตยานพาหนะราชการ',
   ]);
   wsSummary.mergeCells('A1:B1');
-  wsSummary.getCell('A1').font = { name: 'Sarabun', size: 14, bold: true, color: { argb: 'FF005B2E' } };
+  wsSummary.getCell('A1').font = { name: 'Sarabun', size: 14, bold: true, color: { argb: 'FF5B21B6' } };
   wsSummary.insertRow(2, [
     `${orgHeader ? `${orgHeader} | ` : ''}ส่วนราชการ: ${params.departmentLabel} | วันที่ออกรายงาน: ${reportDateTh}`,
   ]);

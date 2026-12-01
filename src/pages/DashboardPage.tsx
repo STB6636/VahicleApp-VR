@@ -18,7 +18,7 @@ const STATUS_CARDS: Array<{
   icon: string;
   accent: string;
 }> = [
-  { key: 'TOTAL', label: 'ทั้งหมด', icon: 'fa-layer-group', accent: 'text-emerald-600 bg-emerald-500/12' },
+  { key: 'TOTAL', label: 'ทั้งหมด', icon: 'fa-layer-group', accent: 'text-[#6D28D9] dark:text-violet-300 bg-violet-500/12' },
   { key: 'NORMAL', label: 'ปกติ', icon: 'fa-circle-check', accent: 'text-emerald-600 bg-emerald-500/12' },
   { key: 'WARNING', label: 'กำลังจะหมดอายุ', icon: 'fa-clock', accent: 'text-amber-600 bg-amber-500/15' },
   { key: 'MAINTENANCE_WARNING', label: 'ซ่อมฯ/กำลังหมดอายุ', icon: 'fa-screwdriver-wrench', accent: 'text-amber-600 bg-amber-500/15' },
@@ -126,7 +126,7 @@ export function DashboardPage() {
               onClick={() =>
                 navigate(card.key === 'TOTAL' ? '/vehicles' : `/vehicles?status=${card.key}`)
               }
-              className="text-left rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] p-4 shadow-xs hover:border-emerald-500/60 hover:-translate-y-0.5 transition flex items-center justify-between gap-3"
+              className="text-left rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-4 shadow-xs hover:border-violet-500/60 hover:-translate-y-0.5 transition flex items-center justify-between gap-3"
             >
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
@@ -146,8 +146,8 @@ export function DashboardPage() {
 
       {/* Main Content Split: 5-Status Grouped Tracking Queue + Latest Activities */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <section className="xl:col-span-2 rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] shadow-xs overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-200/80 dark:border-[#244737] flex flex-wrap items-center justify-between gap-3">
+        <section className="xl:col-span-2 rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E4DCF5] dark:border-[#3B2D66] flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-extrabold text-base text-slate-800 dark:text-white">
                 รายการที่ต้องติดตามเร่งด่วน
@@ -173,10 +173,10 @@ export function DashboardPage() {
               ยังไม่มีรายการยานพาหนะที่ต้องติดตามในขณะนี้
             </div>
           ) : (
-            <div className="divide-y divide-slate-200/80 dark:divide-[#244737]">
+            <div className="divide-y divide-[#E4DCF5] dark:divide-[#3B2D66]">
               {groupedTracking.groups.map((grp) => (
                 <div key={grp.statusCode}>
-                  <div className="px-5 py-2.5 bg-slate-50/90 dark:bg-[#163024] flex items-center justify-between gap-2">
+                  <div className="px-5 py-2.5 bg-[#FAF8FF] dark:bg-[#251C42] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <VehicleStatusBadge status={grp.statusCode} />
                       <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
@@ -186,7 +186,7 @@ export function DashboardPage() {
                     <button
                       type="button"
                       onClick={() => navigate(`/vehicles?status=${grp.statusCode}`)}
-                      className="text-[11px] font-bold text-[#00744B] dark:text-emerald-400 hover:underline"
+                      className="text-[11px] font-bold text-[#6D28D9] dark:text-violet-300 hover:underline"
                     >
                       ดูทั้งหมดในกลุ่มนี้
                     </button>
@@ -194,7 +194,7 @@ export function DashboardPage() {
 
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm text-left">
-                      <thead className="bg-white dark:bg-[#11231B] text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-[#244737]">
+                      <thead className="bg-white dark:bg-[#1B1430] text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-violet-100/70 dark:border-[#3B2D66]">
                         <tr>
                           <th className="px-4 py-2">ประเภท / ทะเบียน</th>
                           <th className="px-4 py-2">ผู้ดูแล / ตำแหน่ง+ระดับ</th>
@@ -203,18 +203,18 @@ export function DashboardPage() {
                           <th className="px-4 py-2 text-right">ดำเนินการ</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-[#244737]">
+                      <tbody className="divide-y divide-violet-100/70 dark:divide-[#3B2D66]">
                         {grp.rows.map((v) => {
                           const posLevel = formatVehicleCaretakerPositionLevel(v);
                           return (
-                            <tr key={v.id} className="hover:bg-slate-50/70 dark:hover:bg-white/5">
+                            <tr key={v.id} className="hover:bg-[#FAF8FF] dark:hover:bg-white/5">
                               <td className="px-4 py-3">
                                 <button
                                   type="button"
                                   onClick={() => setDetailVehicle(v)}
                                   className="text-left group"
                                 >
-                                  <p className="font-bold text-slate-800 dark:text-white group-hover:text-[#00744B] dark:group-hover:text-emerald-300">
+                                  <p className="font-bold text-slate-800 dark:text-white group-hover:text-[#6D28D9] dark:group-hover:text-violet-300">
                                     {v.vehicle_label}
                                   </p>
                                   <p className="text-xs text-slate-500">{v.vehicle_type_name}</p>
@@ -242,7 +242,7 @@ export function DashboardPage() {
                                   onClick={() =>
                                     navigate('/activities', { state: { preselectedVehicleId: v.id } })
                                   }
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/20 text-[#00744B] dark:text-emerald-300 text-xs font-bold transition"
+                                  className="px-2.5 py-1 rounded-lg bg-violet-500/12 hover:bg-violet-500/20 text-[#6D28D9] dark:text-violet-300 text-xs font-bold transition"
                                 >
                                   <i className="fa-solid fa-clipboard-check mr-1" />
                                   บันทึก
@@ -261,8 +261,8 @@ export function DashboardPage() {
         </section>
 
         {/* Latest Activities */}
-        <section className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] shadow-xs overflow-hidden flex flex-col">
-          <div className="px-5 py-4 border-b border-slate-200/80 dark:border-[#244737] flex items-center justify-between gap-2">
+        <section className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] shadow-xs overflow-hidden flex flex-col">
+          <div className="px-5 py-4 border-b border-[#E4DCF5] dark:border-[#3B2D66] flex items-center justify-between gap-2">
             <div>
               <h2 className="font-extrabold text-base text-slate-800 dark:text-white">
                 กิจกรรมล่าสุด
@@ -274,13 +274,13 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => navigate('/activities')}
-              className="text-xs font-bold text-[#00744B] dark:text-emerald-400 hover:underline"
+              className="text-xs font-bold text-[#6D28D9] dark:text-violet-300 hover:underline"
             >
               ดูทั้งหมด
             </button>
           </div>
 
-          <div className="divide-y divide-slate-100 dark:divide-[#244737] flex-1">
+          <div className="divide-y divide-violet-100/70 dark:divide-[#3B2D66] flex-1">
             {latestActivities.length === 0 ? (
               <div className="py-12 px-4 text-center text-xs text-slate-400">
                 ยังไม่มีประวัติการทำรายการ

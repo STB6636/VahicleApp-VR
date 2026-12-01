@@ -23,6 +23,21 @@ import { useAuthStore, isVehicleSuperAdmin } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
 import type { ActivityTypeCode, VehicleEnrichedRow, VehicleTypeRow } from '@/types/vehicle.types';
 
+function addOneYearIso(isoDate: string): string {
+  const m = String(isoDate || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '';
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (!Number.isInteger(year) || month < 1 || month > 12 || day < 1) return '';
+  const maxDayInSourceMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (day > maxDayInSourceMonth) return '';
+  const nextYear = year + 1;
+  const lastDayOfMonth = new Date(Date.UTC(nextYear, month, 0)).getUTCDate();
+  const clampedDay = Math.min(day, lastDayOfMonth);
+  return `${nextYear}-${String(month).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
 export interface ActivityRecordModalProps {
   open: boolean;
   onClose: () => void;
@@ -84,19 +99,23 @@ export function ActivityRecordModal({
   );
 
   const wasOpenRef = useRef(false);
+  const autoFilledDocNoRef = useRef<string | null>(null);
 
   // Reset form state ONLY when modal transitions from closed -> open
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
+      autoFilledDocNoRef.current = null;
       return;
     }
     if (wasOpenRef.current) return;
     wasOpenRef.current = true;
 
+    const todayIso = getTodayIsoBangkok();
     setFormError(null);
     setDocumentNo('');
-    setStartDate(getTodayIsoBangkok());
+    autoFilledDocNoRef.current = null;
+    setStartDate(todayIso);
     setExpiryDate('');
     setLocation('');
     setDetails('');
@@ -128,6 +147,14 @@ export function ActivityRecordModal({
         } else {
           setActivityType('TAX_RENEWAL');
           setIncludeNormalForTax(st === 'NORMAL');
+          if (target.asset_category === 'OTHER') {
+            if (target.license_no) {
+              setDocumentNo(target.license_no);
+              autoFilledDocNoRef.current = target.license_no;
+            }
+            const autoExpiry = addOneYearIso(todayIso);
+            if (autoExpiry) setExpiryDate(autoExpiry);
+          }
         }
         setSelectedVehicleIds([preselectedVehicleId]);
         return;
@@ -156,9 +183,35 @@ export function ActivityRecordModal({
   );
 
   const hasVesselSelected = useMemo(
-    () => selectedVehicles.some((v) => v.is_vessel),
+    () => selectedVehicles.some((v) => v.is_vessel || v.asset_category === 'VESSEL'),
     [selectedVehicles]
   );
+
+  const hasOtherSelected = useMemo(
+    () => selectedVehicles.some((v) => v.asset_category === 'OTHER'),
+    [selectedVehicles]
+  );
+
+  const applyOtherSelectionDefaults = (nextIds: string[], targetActivityType: ActivityTypeCode) => {
+    if (targetActivityType !== 'TAX_RENEWAL') return;
+    const pickedOthers = nextIds
+      .map((id) => vehicles.find((v) => v.id === id))
+      .filter((v): v is VehicleEnrichedRow => Boolean(v && v.asset_category === 'OTHER'));
+    if (pickedOthers.length === 0) return;
+
+    const leadOther = pickedOthers[0];
+    const canReplaceDocNo =
+      !documentNo.trim() ||
+      (autoFilledDocNoRef.current !== null && documentNo === autoFilledDocNoRef.current);
+    if (leadOther.license_no && canReplaceDocNo) {
+      setDocumentNo(leadOther.license_no);
+      autoFilledDocNoRef.current = leadOther.license_no;
+    }
+    if (startDate && !expiryDate) {
+      const autoExpiry = addOneYearIso(startDate);
+      if (autoExpiry) setExpiryDate(autoExpiry);
+    }
+  };
 
   const handleChangeActivityType = (nextType: ActivityTypeCode) => {
     setActivityType(nextType);
@@ -169,7 +222,9 @@ export function ActivityRecordModal({
         includeNormalForTaxRenewal: includeNormalForTax,
       }).map((v) => v.id)
     );
-    setSelectedVehicleIds((prev) => prev.filter((id) => nextEligible.has(id)));
+    const prunedIds = selectedVehicleIds.filter((id) => nextEligible.has(id));
+    setSelectedVehicleIds(prunedIds);
+    applyOtherSelectionDefaults(prunedIds, nextType);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -214,7 +269,11 @@ export function ActivityRecordModal({
         const leadVehicle = selectedVehicles[0];
         const resolveVehiclePrimaryId = (v?: VehicleEnrichedRow): string => {
           if (!v) return 'VEHICLE';
-          if (v.is_vessel) {
+          if (v.asset_category === 'OTHER') {
+            const renewedDoc = activityType === 'TAX_RENEWAL' ? documentNo.trim() : '';
+            return v.asset_name?.trim() || renewedDoc || v.license_no?.trim() || v.vehicle_code || 'เสาผูกเรือ';
+          }
+          if (v.is_vessel || v.asset_category === 'VESSEL') {
             const renewedDoc = activityType === 'TAX_RENEWAL' ? documentNo.trim() : '';
             return renewedDoc || v.vessel_license_no?.trim() || v.vessel_name?.trim() || v.vehicle_code;
           }
@@ -238,7 +297,8 @@ export function ActivityRecordModal({
               ? `${selectedVehicles.length}-vehicles`
               : leadVehicle?.vehicle_label || 'activity',
           level1FolderLabel,
-          // Layer 2 uses actual recording date (`DD-MM-BBBB` Asia/Bangkok)
+          // Layer 2 uses recording/issue date (`DD-MM-BBBB` Asia/Bangkok)
+          recordDate: hasOtherSelected ? startDate || getTodayIsoBangkok() : undefined,
           existingFolderId: null,
           targetType: 'activity',
           file,
@@ -258,6 +318,8 @@ export function ActivityRecordModal({
         details: details.trim() || null,
         file_url: fileUrl,
         file_name: fileName,
+        license_issue_date:
+          activityType === 'TAX_RENEWAL' && hasOtherSelected ? startDate || null : null,
       });
 
       showToast(result.message || `บันทึกรายการสำเร็จ ${result.updated_count} รายการ`, 'success');
@@ -325,14 +387,16 @@ export function ActivityRecordModal({
             >
               {availableActivityTypes.map((t) => (
                 <option key={t.code} value={t.code}>
-                  {t.labelTh}
+                  {t.code === 'TAX_RENEWAL' && hasOtherSelected
+                    ? 'ต่ออายุใบอนุญาต (เสาผูกเรือ / อื่นๆ)'
+                    : t.labelTh}
                 </option>
               ))}
             </select>
           </div>
 
           {/* 2. Mode Toggle (Single vs Multi-Vehicle Batch) */}
-          <div className="rounded-2xl border border-slate-200 dark:border-[#244737] bg-slate-50/70 dark:bg-[#163024]/60 p-4 space-y-3">
+          <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42]/60 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="bma-label mb-0">
                 ยานพาหนะที่ต้องการดำเนินการ * ({eligibleVehicles.length} คันที่มีสิทธิ์)
@@ -356,13 +420,13 @@ export function ActivityRecordModal({
                           setSelectedVehicleIds((prev) => prev.filter((id) => nextEligible.has(id)));
                         }
                       }}
-                      className="rounded border-slate-300 text-[#00744B] focus:ring-emerald-500"
+                      className="rounded border-violet-300 text-[#6D28D9] focus:ring-violet-500"
                     />
                     <span>รวมสถานะปกติ (ต่อล่วงหน้า)</span>
                   </label>
                 )}
 
-                <label className="inline-flex items-center gap-2 text-xs font-bold text-[#00744B] dark:text-emerald-300 cursor-pointer">
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-[#6D28D9] dark:text-violet-300 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={isMultiMode}
@@ -373,7 +437,7 @@ export function ActivityRecordModal({
                         setSelectedVehicleIds(selectedVehicleIds.slice(0, 1));
                       }
                     }}
-                    className="rounded border-slate-300 text-[#00744B] focus:ring-emerald-500"
+                    className="rounded border-violet-300 text-[#6D28D9] focus:ring-violet-500"
                   />
                   <span>บันทึกหลายคันพร้อมกัน (Batch)</span>
                 </label>
@@ -384,7 +448,12 @@ export function ActivityRecordModal({
               <div className="flex gap-2">
                 <select
                   value={selectedVehicleIds[0] || ''}
-                  onChange={(e) => setSelectedVehicleIds(e.target.value ? [e.target.value] : [])}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    const nextIds = nextId ? [nextId] : [];
+                    setSelectedVehicleIds(nextIds);
+                    applyOtherSelectionDefaults(nextIds, activityType);
+                  }}
                   className="bma-input flex-1"
                 >
                   <option value="">-- กรุณาเลือกยานพาหนะ --</option>
@@ -407,7 +476,7 @@ export function ActivityRecordModal({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    เลือกแล้ว <strong className="text-[#00744B] dark:text-emerald-300">{selectedVehicles.length}</strong> รายการ
+                    เลือกแล้ว <strong className="text-[#6D28D9] dark:text-violet-300">{selectedVehicles.length}</strong> รายการ
                   </span>
                   <button
                     type="button"
@@ -420,11 +489,11 @@ export function ActivityRecordModal({
                 </div>
 
                 {selectedVehicles.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-300 dark:border-[#244737] py-5 text-center text-xs text-slate-400">
+                  <div className="rounded-xl border border-dashed border-violet-300 dark:border-[#3B2D66] py-5 text-center text-xs text-slate-400">
                     ยังไม่ได้เลือกยานพาหนะ — กดปุ่ม &ldquo;เลือก / แก้ไขรายการยานพาหนะ&rdquo; ด้านบน
                   </div>
                 ) : (
-                  <ul className="max-h-40 overflow-y-auto divide-y divide-slate-100 dark:divide-[#244737] rounded-xl bg-white dark:bg-[#11231B] border border-slate-200 dark:border-[#244737]">
+                  <ul className="max-h-40 overflow-y-auto divide-y divide-violet-100/70 dark:divide-[#3B2D66] rounded-xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66]">
                     {selectedVehicles.map((v) => (
                       <li key={v.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
                         <div className="min-w-0 flex items-center gap-2">
@@ -457,7 +526,9 @@ export function ActivityRecordModal({
               <label className="bma-label">
                 {activityType === 'TAX_RENEWAL' && hasVesselSelected
                   ? 'เลขที่ใบอนุญาตเรือ (บังคับสำหรับเรือ) *'
-                  : 'เลขที่เอกสาร / ใบเสร็จ / หนังสืออ้างอิง'}
+                  : activityType === 'TAX_RENEWAL' && hasOtherSelected
+                    ? 'เลขที่ใบอนุญาต (เสาผูกเรือ / อื่นๆ)'
+                    : 'เลขที่เอกสาร / ใบเสร็จ / หนังสืออ้างอิง'}
               </label>
               <input
                 type="text"
@@ -467,7 +538,9 @@ export function ActivityRecordModal({
                   activityType === 'TAX_RENEWAL'
                     ? hasVesselSelected
                       ? 'ระบุเลขที่ใบอนุญาตใช้เรือ...'
-                      : 'เช่น ใบเสร็จรับเงิน / เล่มทะเบียน (ถ้าว่างระบบใส่ "ต่อภาษีประจำปี")'
+                      : hasOtherSelected
+                        ? 'ระบุเลขที่ใบอนุญาตเสาผูกเรือ (เช่น กท.สป.01/2570)'
+                        : 'เช่น ใบเสร็จรับเงิน / เล่มทะเบียน (ถ้าว่างระบบใส่ "ต่อภาษีประจำปี")'
                     : 'เลขที่หนังสือ / ใบส่งซ่อม / เลขที่เอกสารอ้างอิง'
                 }
                 className="bma-input"
@@ -477,12 +550,24 @@ export function ActivityRecordModal({
             <div>
               <label className="bma-label">
                 {activityType === 'TAX_RENEWAL'
-                  ? 'วันที่อนุญาต / วันที่ต่ออายุ (พ.ศ.)'
+                  ? hasOtherSelected
+                    ? 'วันที่อนุญาตใหม่ (พ.ศ.) · คำนวณ +1 ปีอัตโนมัติ'
+                    : 'วันที่อนุญาต / วันที่ต่ออายุ (พ.ศ.)'
                   : activityType === 'DISPOSE'
                     ? 'วันที่จำหน่าย (พ.ศ.)'
                     : 'วันที่ดำเนินการ (พ.ศ.)'}
               </label>
-              <ThaiDatePicker value={startDate} onChange={setStartDate} showThaiPreview />
+              <ThaiDatePicker
+                value={startDate}
+                onChange={(nextIso) => {
+                  setStartDate(nextIso);
+                  if (activityType === 'TAX_RENEWAL' && hasOtherSelected) {
+                    const autoExpiry = addOneYearIso(nextIso);
+                    if (autoExpiry) setExpiryDate(autoExpiry);
+                  }
+                }}
+                showThaiPreview
+              />
             </div>
 
             {activityType === 'TAX_RENEWAL' && (
@@ -547,7 +632,7 @@ export function ActivityRecordModal({
                   }
                   setFile(f);
                 }}
-                className="bma-input text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:text-white file:text-xs file:font-bold"
+                className="bma-input text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-[#6D28D9] file:text-white file:text-xs file:font-bold"
               />
             ) : (
               <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
@@ -558,10 +643,14 @@ export function ActivityRecordModal({
           </div>
 
           {/* 5. Contextual State Transition Hint */}
-          <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 px-4 py-3 text-xs text-emerald-900 dark:text-emerald-200 flex items-start gap-2.5">
-            <i className={`fa-solid ${activeMeta.icon} mt-0.5 text-[#00744B] dark:text-emerald-400`} />
+          <div className="rounded-xl bg-[#F3EEFF] dark:bg-violet-950/30 border border-[#E4DCF5] dark:border-violet-800/70 px-4 py-3 text-xs text-violet-900 dark:text-violet-200 flex items-start gap-2.5">
+            <i className={`fa-solid ${activeMeta.icon} mt-0.5 text-[#6D28D9] dark:text-violet-300`} />
             <div>
-              <p className="font-extrabold">{activeMeta.labelTh}</p>
+              <p className="font-extrabold">
+                {activityType === 'TAX_RENEWAL' && hasOtherSelected
+                  ? 'ต่ออายุใบอนุญาต (เสาผูกเรือ / อื่นๆ)'
+                  : activeMeta.labelTh}
+              </p>
               <p className="mt-0.5 opacity-90">{activeMeta.hint}</p>
             </div>
           </div>
@@ -575,7 +664,10 @@ export function ActivityRecordModal({
         vehicles={eligibleVehicles}
         vehicleTypes={vehicleTypes}
         selectedIds={selectedVehicleIds}
-        onConfirm={(ids) => setSelectedVehicleIds(ids)}
+        onConfirm={(ids) => {
+          setSelectedVehicleIds(ids);
+          applyOtherSelectionDefaults(ids, activityType);
+        }}
       />
     </>
   );

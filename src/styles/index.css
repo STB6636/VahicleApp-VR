@@ -1,6 +1,6 @@
 /* ==========================================================================
    Vehicle App — Tailwind CSS v4 Entry + BMA Enterprise Design System V2.5
-   Theme & Style 100% aligned with Portal SSO-VR
+   Theme: BMA Pastel Purple (โทนพาสเทลม่วง กทม.)
    Font: Google Font Sarabun | Icons: Font Awesome 6 Free
    ========================================================================== */
 @import "tailwindcss";
@@ -9,13 +9,13 @@
 /* Class-based Dark Mode (.dark on <html>) */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* BMA Enterprise Design System Tokens */
+/* BMA Enterprise Design System Tokens — Pastel Purple Edition */
 @theme {
-  --color-bma-gold: #C5A059;
-  --color-bma-dark: #00351B;
-  --color-bma-primary: #00744B;
-  --color-bma-light: #00A368;
-  --color-bma-accent: #F2B82E;
+  --color-bma-gold: #F6DE51;
+  --color-bma-dark: #24124A;
+  --color-bma-primary: #6D28D9;
+  --color-bma-light: #A78BFA;
+  --color-bma-accent: #F6DE51;
   --font-sans: "Sarabun", ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 

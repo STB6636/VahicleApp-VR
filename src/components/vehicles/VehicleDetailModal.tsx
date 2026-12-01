@@ -41,6 +41,11 @@ export function VehicleDetailModal({
   const days = vehicle.days_until_expiry;
   const canRecordForVehicle = Boolean(onRecordActivity && (status !== 'DISPOSED' || isSuper));
   const caretakerPosLevel = formatVehicleCaretakerPositionLevel(vehicle);
+  const isOther = vehicle.asset_category === 'OTHER';
+  const linkedVessels = Array.isArray(vehicle.linked_vessels) ? vehicle.linked_vessels : [];
+  const docUrlToShow = isOther
+    ? vehicle.license_doc_url || vehicle.latest_file_url
+    : vehicle.latest_file_url;
 
   return (
     <ResponsiveModal
@@ -48,7 +53,13 @@ export function VehicleDetailModal({
       onClose={onClose}
       title={`${vehicle.vehicle_label}`}
       subtitle={`${vehicle.vehicle_code} · ${vehicle.vehicle_type_name}`}
-      icon={vehicle.is_vessel ? 'fa-ship' : 'fa-car-side'}
+      icon={
+        isOther
+          ? vehicle.vehicle_type_icon || 'fa-anchor'
+          : vehicle.is_vessel
+            ? 'fa-ship'
+            : 'fa-car-side'
+      }
       size="xl"
       footer={
         <>
@@ -62,7 +73,7 @@ export function VehicleDetailModal({
                 onClose();
                 onRecordActivity(vehicle);
               }}
-              className="bma-btn-outline border-emerald-500/40 text-[#00744B] dark:text-emerald-300"
+              className="bma-btn-outline border-violet-500/40 text-[#6D28D9] dark:text-violet-300"
             >
               <i className="fa-solid fa-clipboard-check" />
               <span>บันทึกกิจกรรม</span>
@@ -86,7 +97,7 @@ export function VehicleDetailModal({
     >
       <div className="space-y-5">
         {/* Status Summary Banner */}
-        <div className="rounded-2xl bg-slate-50 dark:bg-[#163024] border border-slate-200 dark:border-[#244737] p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-2xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <p className="text-xs text-slate-500 dark:text-slate-400">สถานะปัจจุบัน</p>
             <div className="flex items-center gap-2">
@@ -124,7 +135,14 @@ export function VehicleDetailModal({
           <InfoItem label="รหัสยานพาหนะ" value={vehicle.vehicle_code} mono />
           <InfoItem label="ประเภท" value={vehicle.vehicle_type_name} />
 
-          {vehicle.is_vessel ? (
+          {isOther ? (
+            <>
+              <InfoItem label="ชื่อเสาผูกเรือ / ชื่อทรัพย์สิน" value={vehicle.asset_name} />
+              <InfoItem label="เลขที่ใบอนุญาต" value={vehicle.license_no} />
+              <InfoItem label="วันที่อนุญาต" value={formatThaiDate(vehicle.license_issue_date, 'long')} />
+              <InfoItem label="วันสิ้นอายุใบอนุญาต" value={formatThaiDate(vehicle.current_expiry_date, 'long')} />
+            </>
+          ) : vehicle.is_vessel ? (
             <>
               <InfoItem label="ชื่อเรือ" value={vehicle.vessel_name} />
               <InfoItem label="เลขที่ใบอนุญาตเรือ" value={vehicle.vessel_license_no} />
@@ -152,17 +170,19 @@ export function VehicleDetailModal({
           <InfoItem label="ตำแหน่งและระดับผู้ดูแล" value={caretakerPosLevel} />
         </div>
 
-        {vehicle.latest_file_url && (
-          <div className="rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50/50 dark:bg-sky-950/25 px-4 py-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs font-bold text-sky-800 dark:text-sky-200">
+        {docUrlToShow && (
+          <div className="rounded-xl border border-[#D8C7F7] dark:border-[#4C3985] bg-[#F3EEFF]/70 dark:bg-violet-950/30 px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs font-bold text-[#6D28D9] dark:text-violet-200">
               <i className="fa-solid fa-file-pdf text-base" />
-              <span>เอกสารแนบล่าสุด (Google Drive)</span>
+              <span>
+                {isOther ? 'เอกสารหลักฐานใบอนุญาต (Google Drive)' : 'เอกสารแนบล่าสุด (Google Drive)'}
+              </span>
             </div>
             <a
-              href={vehicle.latest_file_url}
+              href={docUrlToShow}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition"
+              className="px-3 py-1.5 rounded-lg bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-xs font-bold transition"
             >
               <i className="fa-solid fa-up-right-from-square mr-1.5" />
               เปิดดูเอกสาร
@@ -170,8 +190,63 @@ export function VehicleDetailModal({
           </div>
         )}
 
+        {isOther && (
+          <div className="space-y-2">
+            <h4 className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+              <i className="fa-solid fa-ship text-[#6D28D9] dark:text-violet-300" />
+              รายการเรือที่ผูก ({linkedVessels.length} ลำ)
+            </h4>
+            {linkedVessels.length === 0 ? (
+              <p className="text-xs text-slate-400 py-3 text-center rounded-xl border border-dashed border-[#E4DCF5] dark:border-[#3B2D66]">
+                ยังไม่มีรายการเรือที่ผูกกับเสาผูกเรือนี้
+              </p>
+            ) : (
+              <div className="divide-y divide-violet-100/70 dark:divide-[#3B2D66] rounded-xl border border-[#E4DCF5] dark:border-[#3B2D66] overflow-hidden">
+                {linkedVessels.map((lv, idx) => {
+                  const vName = lv.vessel_name || lv.vessel_name_manual || '-';
+                  const vLic = lv.vessel_license_no || lv.vessel_license_no_manual || null;
+                  return (
+                    <div
+                      key={lv.id || `lv-${idx}`}
+                      className="px-3.5 py-2.5 bg-white dark:bg-[#1B1430] flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-5 h-5 rounded-full bg-[#F3EEFF] dark:bg-violet-900/50 text-[#6D28D9] dark:text-violet-300 text-[11px] font-extrabold inline-flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-800 dark:text-white truncate">
+                            {vName}
+                            {vLic && (
+                              <span className="ml-1.5 font-mono text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                                ({vLic})
+                              </span>
+                            )}
+                          </p>
+                          {lv.note && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">{lv.note}</p>
+                          )}
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                          lv.vessel_vehicle_id
+                            ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                            : 'bg-violet-500/12 text-[#6D28D9] dark:text-violet-300'
+                        }`}
+                      >
+                        {lv.vessel_vehicle_id ? 'เรือในระบบ' : 'กรอกชื่อเอง'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {vehicle.remarks && (
-          <div className="rounded-xl bg-slate-50 dark:bg-[#163024] border border-slate-200 dark:border-[#244737] p-3.5">
+          <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3.5">
             <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">หมายเหตุ</p>
             <p className="text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap">{vehicle.remarks}</p>
           </div>
@@ -180,19 +255,19 @@ export function VehicleDetailModal({
         {/* Activity Timeline */}
         <div className="space-y-2.5">
           <h4 className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
-            <i className="fa-solid fa-clock-rotate-left text-[#00744B] dark:text-emerald-400" />
+            <i className="fa-solid fa-clock-rotate-left text-[#6D28D9] dark:text-violet-300" />
             ประวัติการต่อภาษีและกิจกรรมของยานพาหนะนี้ ({activities.length})
           </h4>
           {loadingHistory ? (
             <p className="text-xs text-slate-400 py-4 text-center">กำลังโหลดประวัติกิจกรรม...</p>
           ) : activities.length === 0 ? (
-            <p className="text-xs text-slate-400 py-4 text-center rounded-xl border border-dashed border-slate-200 dark:border-[#244737]">
+            <p className="text-xs text-slate-400 py-4 text-center rounded-xl border border-dashed border-[#E4DCF5] dark:border-[#3B2D66]">
               ยังไม่มีประวัติกิจกรรมสำหรับยานพาหนะรายการนี้
             </p>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-[#244737] rounded-xl border border-slate-200 dark:border-[#244737] overflow-hidden">
+            <div className="divide-y divide-violet-100/70 dark:divide-[#3B2D66] rounded-xl border border-[#E4DCF5] dark:border-[#3B2D66] overflow-hidden">
               {activities.map((act) => (
-                <div key={act.id} className="px-3.5 py-2.5 bg-white dark:bg-[#11231B] flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div key={act.id} className="px-3.5 py-2.5 bg-white dark:bg-[#1B1430] flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="space-y-0.5 min-w-0">
                     <p className="font-bold text-slate-800 dark:text-white">
                       {act.activity_label_th}{' '}
@@ -242,7 +317,7 @@ function InfoItem({
   danger?: boolean;
 }) {
   return (
-    <div className="rounded-xl bg-slate-50/80 dark:bg-[#163024]/70 border border-slate-200/70 dark:border-[#244737] px-3 py-2">
+    <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42]/70 border border-[#E4DCF5]/80 dark:border-[#3B2D66] px-3 py-2">
       <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{label}</p>
       <p
         className={`text-xs font-bold mt-0.5 break-words ${

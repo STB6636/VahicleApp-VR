@@ -2,12 +2,16 @@ import { supabase } from '@/lib/supabaseClient';
 import { useAuthStore } from '@/stores/useAuthStore';
 import type {
   AppSettingRow,
+  AssetCategory,
   AuditLogRow,
   CronStatusInfo,
+  DailyCronStatus,
+  MooringPoleLinkedVessel,
   NotificationReadRow,
   PortalPersonnelDirectoryRow,
   RecordActivityInput,
   RecordActivityResult,
+  ResetTransactionalDataResult,
   UpdateActivityInput,
   VehicleActivityRow,
   VehicleEnrichedRow,
@@ -15,6 +19,23 @@ import type {
   VehicleTypeUpsertInput,
   VehicleUpsertInput,
 } from '@/types/vehicle.types';
+
+function resolveAssetCategory(input: { asset_category?: AssetCategory; is_vessel?: boolean }): AssetCategory {
+  if (
+    input.asset_category === 'CAR' ||
+    input.asset_category === 'VESSEL' ||
+    input.asset_category === 'OTHER'
+  ) {
+    return input.asset_category;
+  }
+  return input.is_vessel ? 'VESSEL' : 'CAR';
+}
+
+function defaultIconForCategory(category: AssetCategory): string {
+  if (category === 'VESSEL') return 'fa-ship';
+  if (category === 'OTHER') return 'fa-anchor';
+  return 'fa-car-side';
+}
 
 function getCurrentActor(): { userId: string | null; actorName: string } {
   const { user, personnel } = useAuthStore.getState();
@@ -136,12 +157,16 @@ export const vehicleService = {
       }
     };
 
+    const assetCategory = resolveAssetCategory(input);
+    const isVessel = assetCategory === 'VESSEL';
+
     const rowPayload = {
       code: normalizedCode,
       name_th: normalizedName,
-      is_vessel: Boolean(input.is_vessel),
+      is_vessel: isVessel,
+      asset_category: assetCategory,
       default_caretaker_position: input.default_caretaker_position?.trim() || null,
-      icon_name: input.icon_name?.trim() || (input.is_vessel ? 'fa-ship' : 'fa-car-side'),
+      icon_name: input.icon_name?.trim() || defaultIconForCategory(assetCategory),
       ...(input.sort_order != null ? { sort_order: input.sort_order } : {}),
       ...(input.is_active != null ? { is_active: input.is_active } : {}),
       ...(input.is_default != null ? { is_default: input.is_default } : {}),
@@ -163,6 +188,7 @@ export const vehicleService = {
         code: saved.code,
         name_th: saved.name_th,
         is_vessel: saved.is_vessel,
+        asset_category: saved.asset_category ?? assetCategory,
       });
       return saved;
     }
@@ -193,6 +219,7 @@ export const vehicleService = {
       code: saved.code,
       name_th: saved.name_th,
       is_vessel: saved.is_vessel,
+      asset_category: saved.asset_category ?? assetCategory,
     });
     return saved;
   },
@@ -226,16 +253,20 @@ export const vehicleService = {
       .limit(1);
     let nextOrder = Number((existing?.[0] as { sort_order?: number } | undefined)?.sort_order ?? 0) + 1;
 
-    const rows = valid.map((item) => ({
-      code: item.code.trim().toUpperCase(),
-      name_th: item.name_th.trim(),
-      is_vessel: Boolean(item.is_vessel),
-      default_caretaker_position: item.default_caretaker_position?.trim() || null,
-      icon_name: item.icon_name?.trim() || (item.is_vessel ? 'fa-ship' : 'fa-car-side'),
-      sort_order: nextOrder++,
-      is_active: true,
-      is_default: false,
-    }));
+    const rows = valid.map((item) => {
+      const assetCategory = resolveAssetCategory(item);
+      return {
+        code: item.code.trim().toUpperCase(),
+        name_th: item.name_th.trim(),
+        is_vessel: assetCategory === 'VESSEL',
+        asset_category: assetCategory,
+        default_caretaker_position: item.default_caretaker_position?.trim() || null,
+        icon_name: item.icon_name?.trim() || defaultIconForCategory(assetCategory),
+        sort_order: nextOrder++,
+        is_active: true,
+        is_default: false,
+      };
+    });
 
     const { data, error } = await supabase.from('vehicle_types').insert(rows).select('*');
     if (error) throw new Error(translatePgError(error, 'ไม่สามารถเพิ่มประเภทยานพาหนะแบบหลายรายการได้'));
@@ -327,6 +358,7 @@ export const vehicleService = {
       vehicle_code: created.vehicle_code,
       license_plate: input.license_plate,
       vessel_name: input.vessel_name,
+      asset_name: input.asset_name ?? null,
       status_code: input.status_code,
     });
     return created;
@@ -352,6 +384,7 @@ export const vehicleService = {
       vehicle_code: updated.vehicle_code,
       license_plate: input.license_plate,
       vessel_name: input.vessel_name,
+      asset_name: input.asset_name ?? null,
       status_code: input.status_code,
     });
     return updated;
@@ -359,7 +392,11 @@ export const vehicleService = {
 
   async updateVehicleAttachment(
     id: string,
-    attachment: { attachment_folder_id: string | null; latest_file_url: string | null }
+    attachment: {
+      attachment_folder_id: string | null;
+      latest_file_url: string | null;
+      license_doc_url?: string | null;
+    }
   ): Promise<void> {
     const { userId } = getCurrentActor();
     const { error } = await supabase
@@ -367,10 +404,53 @@ export const vehicleService = {
       .update({
         attachment_folder_id: attachment.attachment_folder_id,
         latest_file_url: attachment.latest_file_url,
+        ...(attachment.license_doc_url !== undefined
+          ? { license_doc_url: attachment.license_doc_url }
+          : {}),
         updated_by: userId,
       })
       .eq('id', id);
     if (error) throw new Error(error.message);
+  },
+
+  async syncMooringPoleVessels(
+    mooringPoleId: string,
+    items: MooringPoleLinkedVessel[]
+  ): Promise<void> {
+    const { error: delErr } = await supabase
+      .from('mooring_pole_vessels')
+      .delete()
+      .eq('mooring_pole_id', mooringPoleId);
+    if (delErr) throw new Error(`ไม่สามารถอัปเดตรายการเรือที่ผูกได้: ${delErr.message}`);
+
+    const cleaned = (items ?? []).filter((item) => {
+      if (item.vessel_vehicle_id && item.vessel_vehicle_id !== mooringPoleId) return true;
+      return Boolean(item.vessel_name_manual?.trim() || item.vessel_license_no_manual?.trim());
+    });
+
+    if (cleaned.length > 0) {
+      const rows = cleaned.map((item, idx) => {
+        const linkedId =
+          item.vessel_vehicle_id && item.vessel_vehicle_id !== mooringPoleId
+            ? item.vessel_vehicle_id
+            : null;
+        return {
+          mooring_pole_id: mooringPoleId,
+          vessel_vehicle_id: linkedId,
+          vessel_name_manual: linkedId ? null : item.vessel_name_manual?.trim() || null,
+          vessel_license_no_manual: linkedId ? null : item.vessel_license_no_manual?.trim() || null,
+          note: item.note?.trim() || null,
+          sort_order: item.sort_order ?? idx + 1,
+        };
+      });
+
+      const { error: insErr } = await supabase.from('mooring_pole_vessels').insert(rows);
+      if (insErr) throw new Error(`ไม่สามารถบันทึกรายการเรือที่ผูกได้: ${insErr.message}`);
+    }
+
+    await writeAuditLog('SYNC_MOORING_POLE_VESSELS', 'mooring_pole_vessels', mooringPoleId, {
+      linked_count: cleaned.length,
+    });
   },
 
   async deleteVehicle(id: string, meta?: { vehicle_code?: string; vehicle_label?: string }): Promise<void> {
@@ -420,6 +500,7 @@ export const vehicleService = {
       p_details: input.details || null,
       p_file_url: input.file_url || null,
       p_file_name: input.file_name || null,
+      p_license_issue_date: input.license_issue_date || null,
     });
     if (error) throw new Error(error.message);
     return data as RecordActivityResult;
@@ -543,5 +624,45 @@ export const vehicleService = {
     const { data, error } = await supabase.rpc('fn_get_cron_status');
     if (error) throw new Error(error.message);
     return data as CronStatusInfo;
+  },
+
+  async getDailyCronStatus(): Promise<DailyCronStatus> {
+    const { data, error } = await supabase.schema('vehicleapp').rpc('fn_get_daily_cron_status');
+    if (error) throw new Error(error.message);
+    const raw = (data ?? {}) as Partial<DailyCronStatus>;
+    return {
+      extension_installed: Boolean(raw.extension_installed),
+      enabled: Boolean(raw.enabled),
+      job_id: raw.job_id ?? null,
+      schedule: raw.schedule ?? null,
+      command: raw.command ?? null,
+      recent_runs: Array.isArray(raw.recent_runs) ? raw.recent_runs : [],
+      checked_at: raw.checked_at || new Date().toISOString(),
+    };
+  },
+
+  async setDailyCronEnabled(enabled: boolean): Promise<DailyCronStatus> {
+    const { data, error } = await supabase
+      .schema('vehicleapp')
+      .rpc('fn_set_daily_cron_enabled', { p_enabled: enabled });
+    if (error) throw new Error(error.message);
+    const raw = (data ?? {}) as Partial<DailyCronStatus>;
+    return {
+      extension_installed: Boolean(raw.extension_installed),
+      enabled: Boolean(raw.enabled),
+      job_id: raw.job_id ?? null,
+      schedule: raw.schedule ?? null,
+      command: raw.command ?? null,
+      recent_runs: Array.isArray(raw.recent_runs) ? raw.recent_runs : [],
+      checked_at: raw.checked_at || new Date().toISOString(),
+    };
+  },
+
+  async resetTransactionalData(confirmPhrase: string): Promise<ResetTransactionalDataResult> {
+    const { data, error } = await supabase
+      .schema('vehicleapp')
+      .rpc('fn_reset_transactional_data', { p_confirm_phrase: confirmPhrase });
+    if (error) throw new Error(error.message);
+    return data as ResetTransactionalDataResult;
   },
 };

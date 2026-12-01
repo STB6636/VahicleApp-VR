@@ -85,7 +85,7 @@ export function ActivityEditModal({ activity, vehicle, onClose }: ActivityEditMo
           </div>
         )}
 
-        <div className="rounded-xl bg-slate-50 dark:bg-[#163024] border border-slate-200 dark:border-[#244737] p-3 text-xs space-y-1">
+        <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3 text-xs space-y-1">
           <p>
             <span className="text-slate-500">รายการ:</span>{' '}
             <strong className="text-slate-800 dark:text-white">{activity.activity_label_th}</strong>

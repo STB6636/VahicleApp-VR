@@ -183,7 +183,7 @@ export function SmartCaretakerCombobox({
             checked={showAllInOrg}
             onChange={(e) => onToggleShowAll(e.target.checked)}
             disabled={disabled}
-            className="rounded border-slate-300 text-[#00744B] focus:ring-emerald-500"
+            className="rounded border-violet-300 text-[#6D28D9] focus:ring-violet-500"
           />
           <span>แสดงบุคลากรทั้งหมดในส่วนราชการนี้ (รวมตำแหน่งอื่นนอกเหนือจาก {defaultPosition || 'ตำแหน่งหลัก'})</span>
         </label>
@@ -268,7 +268,7 @@ export function SmartCaretakerCombobox({
                 setOpen(false);
               }}
               aria-label="ล้างผู้ดูแล"
-              className="w-6 h-6 rounded-md text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center"
+              className="w-6 h-6 rounded-md text-slate-400 hover:text-rose-500 hover:bg-violet-50 dark:hover:bg-[#251C42] flex items-center justify-center"
             >
               <i className="fa-solid fa-xmark text-xs" />
             </button>
@@ -278,7 +278,7 @@ export function SmartCaretakerCombobox({
             disabled={disabled}
             onClick={() => setOpen((prev) => !prev)}
             aria-label="เปิดรายชื่อผู้ดูแล"
-            className="w-6 h-6 rounded-md text-slate-400 hover:text-emerald-600 flex items-center justify-center"
+            className="w-6 h-6 rounded-md text-slate-400 hover:text-[#6D28D9] dark:hover:text-violet-300 flex items-center justify-center"
           >
             <i className={`fa-solid fa-chevron-${open ? 'up' : 'down'} text-xs`} />
           </button>
@@ -287,7 +287,7 @@ export function SmartCaretakerCombobox({
         {open && (
           <ul
             role="listbox"
-            className="absolute z-40 mt-1 w-full max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-xl py-1 text-sm"
+            className="absolute z-40 mt-1 w-full max-h-56 overflow-y-auto rounded-xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] shadow-xl py-1 text-sm"
           >
             {visibleOptions.length === 0 ? (
               <li className="px-3 py-3 text-center text-xs text-slate-400 space-y-1">
@@ -309,7 +309,7 @@ export function SmartCaretakerCombobox({
                       e.preventDefault();
                       onToggleShowAll(true);
                     }}
-                    className="block mx-auto mt-1.5 text-emerald-600 dark:text-emerald-400 font-bold hover:underline"
+                    className="block mx-auto mt-1.5 text-[#6D28D9] dark:text-violet-300 font-bold hover:underline"
                   >
                     ปลดล็อกแสดงบุคลากรทั้งหมดในส่วนราชการนี้ ({allActiveInOrgCount} คน)
                   </button>
@@ -332,10 +332,10 @@ export function SmartCaretakerCombobox({
                     }}
                     className={`px-3 py-2 cursor-pointer flex items-center justify-between gap-2 transition ${
                       isSelected
-                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 font-bold'
+                        ? 'bg-violet-50 dark:bg-violet-950/60 text-violet-900 dark:text-violet-200 font-bold'
                         : isActive
-                          ? 'bg-slate-100 dark:bg-slate-800'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                          ? 'bg-[#F3EEFF] dark:bg-[#251C42]'
+                          : 'hover:bg-[#FAF8FF] dark:hover:bg-[#251C42]/70'
                     }`}
                   >
                     <div className="min-w-0">
@@ -345,7 +345,7 @@ export function SmartCaretakerCombobox({
                         {p.department_name ? ` · ${p.department_name}` : ''}
                       </p>
                     </div>
-                    {isSelected && <i className="fa-solid fa-check text-emerald-600 text-xs shrink-0" />}
+                    {isSelected && <i className="fa-solid fa-check text-[#6D28D9] dark:text-violet-300 text-xs shrink-0" />}
                   </li>
                 );
               })

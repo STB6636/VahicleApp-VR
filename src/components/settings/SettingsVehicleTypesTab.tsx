@@ -6,7 +6,7 @@ import { QUERY_KEYS } from '@/lib/queryClient';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
 import { useUiStore } from '@/stores/useUiStore';
 import { confirmDialog } from '@/stores/useConfirmStore';
-import type { VehicleTypeRow, VehicleTypeUpsertInput } from '@/types/vehicle.types';
+import type { AssetCategory, VehicleTypeRow, VehicleTypeUpsertInput } from '@/types/vehicle.types';
 
 const ICON_PRESETS = [
   { icon: 'fa-car-side', label: 'รถยนต์' },
@@ -17,13 +17,45 @@ const ICON_PRESETS = [
   { icon: 'fa-truck-pickup', label: 'รถกระบะ' },
   { icon: 'fa-ship', label: 'เรือราชการ' },
   { icon: 'fa-sailboat', label: 'เรือตรวจการณ์' },
+  { icon: 'fa-anchor', label: 'เสาผูกเรือ / อื่นๆ' },
   { icon: 'fa-tractor', label: 'เครื่องจักรกล' },
 ];
+
+function resolveCategory(row: { asset_category?: AssetCategory; is_vessel?: boolean }): AssetCategory {
+  if (
+    row.asset_category === 'CAR' ||
+    row.asset_category === 'VESSEL' ||
+    row.asset_category === 'OTHER'
+  ) {
+    return row.asset_category;
+  }
+  return row.is_vessel ? 'VESSEL' : 'CAR';
+}
+
+function defaultMetaForCategory(category: AssetCategory): {
+  is_vessel: boolean;
+  icon_name: string;
+  default_caretaker_position: string;
+} {
+  if (category === 'VESSEL') {
+    return { is_vessel: true, icon_name: 'fa-ship', default_caretaker_position: 'นายท้ายเรือ' };
+  }
+  if (category === 'OTHER') {
+    return { is_vessel: false, icon_name: 'fa-anchor', default_caretaker_position: 'นายท้ายเรือ' };
+  }
+  return { is_vessel: false, icon_name: 'fa-car-side', default_caretaker_position: 'พนักงานขับรถยนต์' };
+}
+
+function categoryLabelTh(category: AssetCategory): string {
+  if (category === 'VESSEL') return 'เรือราชการ';
+  if (category === 'OTHER') return 'อื่นๆ (OTHER)';
+  return 'รถราชการ';
+}
 
 interface BatchRowDraft {
   code: string;
   name_th: string;
-  is_vessel: boolean;
+  asset_category: AssetCategory;
   default_caretaker_position: string;
   icon_name: string;
 }
@@ -31,7 +63,7 @@ interface BatchRowDraft {
 const emptyBatchRow = (): BatchRowDraft => ({
   code: '',
   name_th: '',
-  is_vessel: false,
+  asset_category: 'CAR',
   default_caretaker_position: 'พนักงานขับรถยนต์',
   icon_name: 'fa-car-side',
 });
@@ -48,6 +80,7 @@ export function SettingsVehicleTypesTab() {
     code: '',
     name_th: '',
     is_vessel: false,
+    asset_category: 'CAR',
     default_caretaker_position: 'พนักงานขับรถยนต์',
     icon_name: 'fa-car-side',
     is_active: true,
@@ -117,6 +150,7 @@ export function SettingsVehicleTypesTab() {
       code: '',
       name_th: '',
       is_vessel: false,
+      asset_category: 'CAR',
       default_caretaker_position: 'พนักงานขับรถยนต์',
       icon_name: 'fa-car-side',
       is_active: true,
@@ -126,14 +160,17 @@ export function SettingsVehicleTypesTab() {
   };
 
   const handleOpenEdit = (row: VehicleTypeRow) => {
+    const cat = resolveCategory(row);
+    const meta = defaultMetaForCategory(cat);
     setEditingRow(row);
     setFormState({
       id: row.id,
       code: row.code,
       name_th: row.name_th,
-      is_vessel: row.is_vessel,
+      is_vessel: cat === 'VESSEL',
+      asset_category: cat,
       default_caretaker_position: row.default_caretaker_position || '',
-      icon_name: row.icon_name || (row.is_vessel ? 'fa-ship' : 'fa-car-side'),
+      icon_name: row.icon_name || meta.icon_name,
       is_active: row.is_active,
       is_default: Boolean(row.is_default),
     });
@@ -224,7 +261,8 @@ export function SettingsVehicleTypesTab() {
         nonBlank.map((r) => ({
           code: r.code,
           name_th: r.name_th,
-          is_vessel: r.is_vessel,
+          is_vessel: r.asset_category === 'VESSEL',
+          asset_category: r.asset_category,
           default_caretaker_position: r.default_caretaker_position || null,
           icon_name: r.icon_name,
         }))
@@ -281,6 +319,7 @@ export function SettingsVehicleTypesTab() {
       showToast('ไม่สามารถลบประเภทยานพาหนะรายการสุดท้ายที่เปิดใช้งานอยู่ได้', 'error');
       return;
     }
+    const rowCat = resolveCategory(row);
     const confirmed = await confirmDialog({
       variant: 'danger',
       icon: 'fa-solid fa-layer-group',
@@ -289,10 +328,10 @@ export function SettingsVehicleTypesTab() {
       confirmText: 'ยืนยันลบ',
       cancelText: 'ยกเลิก',
       targetCard: {
-        icon: row.icon_name || (row.is_vessel ? 'fa-ship' : 'fa-car-side'),
+        icon: row.icon_name || defaultMetaForCategory(rowCat).icon_name,
         title: row.name_th,
         badge: row.code,
-        subtitle: `หมวดหมู่: ${row.is_vessel ? 'เรือราชการ' : 'รถราชการ'}`,
+        subtitle: `หมวดหมู่: ${categoryLabelTh(rowCat)}`,
       },
       warningNote: {
         tone: 'warning',
@@ -315,7 +354,7 @@ export function SettingsVehicleTypesTab() {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-extrabold text-base text-slate-800 dark:text-white">
             จัดการรายการ Dropdown &ldquo;ประเภทยานพาหนะ&rdquo;
@@ -357,7 +396,7 @@ export function SettingsVehicleTypesTab() {
         </div>
       )}
 
-      <section className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] overflow-hidden shadow-xs">
+      <section className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           {isLoading ? (
             <div className="py-12 text-center text-sm text-slate-400">
@@ -370,7 +409,7 @@ export function SettingsVehicleTypesTab() {
             </div>
           ) : (
             <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 dark:bg-[#163024] text-xs font-bold text-slate-600 dark:text-emerald-200">
+              <thead className="bg-[#F3EEFF] dark:bg-[#251C42] text-xs font-bold text-violet-950 dark:text-violet-200">
                 <tr>
                   <th className="px-4 py-3 w-24 text-center">ลำดับ</th>
                   <th className="px-4 py-3">รหัส (Code)</th>
@@ -381,7 +420,7 @@ export function SettingsVehicleTypesTab() {
                   <th className="px-4 py-3 text-right">จัดการ</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-[#244737]">
+              <tbody className="divide-y divide-violet-100/70 dark:divide-[#3B2D66]">
                 {types.map((row, idx) => {
                   const rowBusy = busyRowId === row.id;
                   return (
@@ -421,7 +460,7 @@ export function SettingsVehicleTypesTab() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5">
-                          <span className="w-8 h-8 rounded-lg bg-emerald-500/12 text-[#00744B] dark:text-emerald-300 flex items-center justify-center shrink-0">
+                          <span className="w-8 h-8 rounded-lg bg-violet-500/12 text-[#6D28D9] dark:text-violet-300 flex items-center justify-center shrink-0">
                             <i className={`fa-solid ${row.icon_name || 'fa-car-side'} text-xs`} />
                           </span>
                           <span className="font-bold text-slate-800 dark:text-white">
@@ -430,15 +469,29 @@ export function SettingsVehicleTypesTab() {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-xs">
-                        {row.is_vessel ? (
-                          <span className="px-2.5 py-0.5 rounded-full font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300">
-                            เรือราชการ
-                          </span>
-                        ) : (
-                          <span className="px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/12 text-[#00744B] dark:text-emerald-300">
-                            รถราชการ
-                          </span>
-                        )}
+                        {(() => {
+                          const cat = resolveCategory(row);
+                          if (cat === 'VESSEL') {
+                            return (
+                              <span className="px-2.5 py-0.5 rounded-full font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                                เรือราชการ
+                              </span>
+                            );
+                          }
+                          if (cat === 'OTHER') {
+                            return (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold bg-[#F3EEFF] dark:bg-violet-900/40 text-[#6D28D9] dark:text-violet-200 border border-[#DDD0F9] dark:border-[#4C3985]">
+                                <i className="fa-solid fa-anchor text-[10px]" />
+                                อื่นๆ (OTHER)
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="px-2.5 py-0.5 rounded-full font-bold bg-violet-500/12 text-[#6D28D9] dark:text-violet-300">
+                              รถราชการ
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
                         {row.default_caretaker_position || '-'}
@@ -480,7 +533,7 @@ export function SettingsVehicleTypesTab() {
                             disabled={rowBusy || Boolean(busyRowId)}
                             onClick={() => void handleToggleActive(row)}
                             title={row.is_active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}
-                            className="w-8 h-8 rounded-lg border border-slate-200 dark:border-[#244737] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center text-xs transition disabled:opacity-40"
+                            className="w-8 h-8 rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] hover:bg-violet-50 dark:hover:bg-[#251C42] text-slate-600 dark:text-slate-300 flex items-center justify-center text-xs transition disabled:opacity-40"
                           >
                             <i className={`fa-solid ${row.is_active ? 'fa-toggle-on text-emerald-600' : 'fa-toggle-off'}`} />
                           </button>
@@ -576,20 +629,23 @@ export function SettingsVehicleTypesTab() {
             <div>
               <label className="bma-label">หมวดหมู่หลัก</label>
               <select
-                value={formState.is_vessel ? 'vessel' : 'car'}
+                value={resolveCategory(formState)}
                 onChange={(e) => {
-                  const isVessel = e.target.value === 'vessel';
+                  const cat = e.target.value as AssetCategory;
+                  const meta = defaultMetaForCategory(cat);
                   setFormState((p) => ({
                     ...p,
-                    is_vessel: isVessel,
-                    icon_name: isVessel ? 'fa-ship' : 'fa-car-side',
-                    default_caretaker_position: isVessel ? 'นายท้ายเรือ' : 'พนักงานขับรถยนต์',
+                    asset_category: cat,
+                    is_vessel: meta.is_vessel,
+                    icon_name: meta.icon_name,
+                    default_caretaker_position: meta.default_caretaker_position,
                   }));
                 }}
                 className="bma-input"
               >
-                <option value="car">รถราชการ (ใช้หมายเลขทะเบียน + จังหวัด)</option>
-                <option value="vessel">เรือราชการ (ใช้ชื่อเรือ + เลขที่ใบอนุญาตเรือ)</option>
+                <option value="CAR">รถราชการ (ใช้หมายเลขทะเบียน + จังหวัด)</option>
+                <option value="VESSEL">เรือราชการ (ใช้ชื่อเรือ + เลขที่ใบอนุญาตเรือ)</option>
+                <option value="OTHER">อื่นๆ เช่น เสาผูกเรือ (ใช้ชื่อทรัพย์สิน + ใบอนุญาต + ผูกเรือ)</option>
               </select>
             </div>
             <div>
@@ -607,10 +663,10 @@ export function SettingsVehicleTypesTab() {
             </div>
           </div>
 
-          {editingRow && editingRow.is_vessel !== formState.is_vessel && (
+          {editingRow && resolveCategory(editingRow) !== resolveCategory(formState) && (
             <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/35 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
               <i className="fa-solid fa-triangle-exclamation mr-1.5" />
-              คำเตือน: การเปลี่ยนหมวดหมู่ระหว่าง <strong>รถราชการ ↔ เรือราชการ</strong> จะเปลี่ยนรูปแบบการแสดงผลและกลุ่มรายงานของยานพาหนะเดิมทั้งหมดที่ผูกกับประเภทนี้
+              คำเตือน: การเปลี่ยนหมวดหมู่ระหว่าง <strong>รถราชการ / เรือราชการ / อื่นๆ</strong> จะเปลี่ยนรูปแบบการแสดงผลและกลุ่มรายงานของรายการเดิมทั้งหมดที่ผูกกับประเภทนี้
             </div>
           )}
 
@@ -624,8 +680,8 @@ export function SettingsVehicleTypesTab() {
                   onClick={() => setFormState((p) => ({ ...p, icon_name: preset.icon }))}
                   className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 ${
                     formState.icon_name === preset.icon
-                      ? 'bg-[#00744B] text-white border-[#00744B]'
-                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      ? 'bg-[#6D28D9] text-white border-[#6D28D9]'
+                      : 'bg-[#FAF8FF] dark:bg-[#251C42] border-[#E4DCF5] dark:border-[#3B2D66] text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   <i className={`fa-solid ${preset.icon}`} />
@@ -635,7 +691,7 @@ export function SettingsVehicleTypesTab() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-5 pt-2 border-t border-slate-100 dark:border-[#244737]">
+          <div className="flex flex-wrap items-center gap-5 pt-2 border-t border-[#E4DCF5] dark:border-[#3B2D66]">
             <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
               <input
                 type="checkbox"
@@ -648,7 +704,7 @@ export function SettingsVehicleTypesTab() {
                     ...(checked ? {} : { is_default: false }),
                   }));
                 }}
-                className="rounded border-slate-300 text-[#00744B]"
+                className="rounded border-violet-300 text-[#6D28D9]"
               />
               <span>เปิดใช้งานใน Dropdown</span>
             </label>
@@ -701,7 +757,7 @@ export function SettingsVehicleTypesTab() {
           {batchRows.map((row, idx) => (
             <div
               key={idx}
-              className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-3 rounded-xl bg-slate-50 dark:bg-[#163024] border border-slate-200 dark:border-[#244737]"
+              className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-3 rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66]"
             >
               <input
                 type="text"
@@ -728,19 +784,18 @@ export function SettingsVehicleTypesTab() {
                 className="bma-input sm:col-span-3 text-xs"
               />
               <select
-                value={row.is_vessel ? 'vessel' : 'car'}
+                value={row.asset_category}
                 onChange={(e) => {
-                  const isVessel = e.target.value === 'vessel';
+                  const cat = e.target.value as AssetCategory;
+                  const meta = defaultMetaForCategory(cat);
                   setBatchRows((prev) =>
                     prev.map((r, i) =>
                       i === idx
                         ? {
                             ...r,
-                            is_vessel: isVessel,
-                            icon_name: isVessel ? 'fa-ship' : 'fa-car-side',
-                            default_caretaker_position: isVessel
-                              ? 'นายท้ายเรือ'
-                              : 'พนักงานขับรถยนต์',
+                            asset_category: cat,
+                            icon_name: meta.icon_name,
+                            default_caretaker_position: meta.default_caretaker_position,
                           }
                         : r
                     )
@@ -748,8 +803,9 @@ export function SettingsVehicleTypesTab() {
                 }}
                 className="bma-input sm:col-span-3 text-xs"
               >
-                <option value="car">รถราชการ</option>
-                <option value="vessel">เรือราชการ</option>
+                <option value="CAR">รถราชการ</option>
+                <option value="VESSEL">เรือราชการ</option>
+                <option value="OTHER">อื่นๆ (เช่น เสาผูกเรือ)</option>
               </select>
               <input
                 type="text"

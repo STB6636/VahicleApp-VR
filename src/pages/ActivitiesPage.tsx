@@ -105,7 +105,7 @@ export function ActivitiesPage() {
   return (
     <div className="space-y-4">
       {/* Action Header */}
-      <div className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-extrabold text-base text-slate-800 dark:text-white">
             บันทึกต่ออายุภาษี ซ่อมบำรุง ยุบสภาพ และจำหน่าย
@@ -128,7 +128,7 @@ export function ActivitiesPage() {
       </div>
 
       {/* Filter Bar */}
-      <div className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 flex-1">
           <div className="relative flex-1 min-w-[220px] max-w-sm">
             <i className="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
@@ -167,7 +167,7 @@ export function ActivitiesPage() {
       </div>
 
       {/* History Table */}
-      <div className="rounded-2xl bg-white dark:bg-[#11231B] border border-slate-200/80 dark:border-[#244737] overflow-hidden shadow-xs">
+      <div className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           {isLoading ? (
             <div className="py-12 text-center text-sm text-slate-400">
@@ -180,7 +180,7 @@ export function ActivitiesPage() {
             </div>
           ) : (
             <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 dark:bg-[#163024] text-xs font-bold text-slate-600 dark:text-emerald-200">
+              <thead className="bg-[#F3EEFF] dark:bg-[#251C42] text-xs font-bold text-violet-950 dark:text-violet-200">
                 <tr>
                   <th className="px-4 py-3">รหัส / ประเภทรายการ</th>
                   <th className="px-4 py-3">ยานพาหนะ / สังกัด</th>
@@ -190,7 +190,7 @@ export function ActivitiesPage() {
                   <th className="px-4 py-3 text-right">คำสั่ง</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-[#244737]">
+              <tbody className="divide-y divide-violet-100/70 dark:divide-[#3B2D66]">
                 {paginated.map((act) => {
                   const v = vehicleMap.get(act.vehicle_id);
                   return (
@@ -214,7 +214,7 @@ export function ActivitiesPage() {
                           {act.document_no || '-'}
                         </p>
                         {act.expiry_date && (
-                          <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                          <p className="text-[11px] text-[#6D28D9] dark:text-violet-300">
                             สิ้นอายุใหม่: {formatThaiDate(act.expiry_date)}
                           </p>
                         )}
@@ -241,7 +241,7 @@ export function ActivitiesPage() {
                             type="button"
                             onClick={() => setDetailActivity(act)}
                             title="ดูรายละเอียด"
-                            className="w-8 h-8 rounded-lg border border-slate-200 dark:border-[#244737] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center text-xs transition"
+                            className="w-8 h-8 rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] hover:bg-violet-50 dark:hover:bg-[#251C42] text-slate-600 dark:text-slate-300 flex items-center justify-center text-xs transition"
                           >
                             <i className="fa-regular fa-eye" />
                           </button>
@@ -278,7 +278,7 @@ export function ActivitiesPage() {
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="px-4 py-3 border-t border-slate-200/80 dark:border-[#244737] flex items-center justify-between text-xs">
+          <div className="px-4 py-3 border-t border-[#E4DCF5] dark:border-[#3B2D66] flex items-center justify-between text-xs">
             <span className="text-slate-500">
               หน้า {safePage} / {totalPages}
             </span>

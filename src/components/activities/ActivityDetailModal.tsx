@@ -50,7 +50,7 @@ export function ActivityDetailModal({
       }
     >
       <div className="space-y-4 text-xs">
-        <div className="rounded-xl bg-slate-50 dark:bg-[#163024] border border-slate-200 dark:border-[#244737] p-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3.5 flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-[11px] text-slate-500">ยานพาหนะ</p>
             <p className="text-sm font-extrabold text-slate-800 dark:text-white">
@@ -87,7 +87,7 @@ export function ActivityDetailModal({
         </dl>
 
         {activity.details && (
-          <div className="rounded-xl bg-slate-50 dark:bg-[#163024] border border-slate-200 dark:border-[#244737] p-3">
+          <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3">
             <p className="text-[11px] font-bold text-slate-500 mb-1">รายละเอียดเพิ่มเติม</p>
             <p className="text-slate-700 dark:text-slate-200 whitespace-pre-wrap">{activity.details}</p>
           </div>
@@ -116,7 +116,7 @@ export function ActivityDetailModal({
 
 function DetailField({ label, value }: { label: string; value?: string | null }) {
   return (
-    <div className="rounded-xl bg-slate-50/70 dark:bg-[#163024]/60 border border-slate-200/70 dark:border-[#244737] px-3 py-2">
+    <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42]/70 border border-[#E4DCF5]/80 dark:border-[#3B2D66] px-3 py-2">
       <dt className="text-[11px] text-slate-500 dark:text-slate-400">{label}</dt>
       <dd className="font-bold text-slate-800 dark:text-white mt-0.5 break-words">{value || '-'}</dd>
     </div>

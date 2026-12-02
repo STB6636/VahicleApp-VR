@@ -65,15 +65,15 @@ describe('Vehicle App v3.2 Overhaul — Utils, 3-Level DatePicker & 16pt Constan
     expect(isValidAssetCode('256915100100')).toBe(false);
   });
 
-  it('validates vehicle photo files strictly as JPG/PNG (rejecting PDF) and uses 67px (16pt @ 300 DPI) for official forms', () => {
-    expect(FORM_BODY_FONT_PX).toBe(67);
+  it('validates vehicle photo files strictly as JPG/PNG (rejecting PDF) and uses 34px proportional Sarabun for official forms', () => {
+    expect(FORM_BODY_FONT_PX).toBe(34);
     const pdfFile = new File(['%PDF'], 'doc.pdf', { type: 'application/pdf' });
     const jpgFile = new File(['img'], 'car.jpg', { type: 'image/jpeg' });
     expect(validateImageFile(pdfFile).valid).toBe(false);
     expect(validateImageFile(jpgFile).valid).toBe(true);
   });
 
-  it('ThaiDatePicker opens at Year View (5-year pagination, no พ.ศ. prefix) and drills down Year -> Month -> Day', () => {
+  it('ThaiDatePicker opens at Day View first (no พ.ศ. prefix) and supports Day -> Year -> Month -> Day drill-down', () => {
     const onChange = vi.fn();
     act(() => {
       root.render(
@@ -87,7 +87,7 @@ describe('Vehicle App v3.2 Overhaul — Utils, 3-Level DatePicker & 16pt Constan
     const input = container.querySelector('input') as HTMLInputElement;
     expect(input.value).toBe('02/12/2569');
 
-    // Click input -> opens Year View (2566 - 2570) with NO "พ.ศ." prefix
+    // Click input -> opens Day View directly for December 2569 with NO "พ.ศ." prefix
     act(() => {
       input.click();
     });
@@ -95,7 +95,18 @@ describe('Vehicle App v3.2 Overhaul — Utils, 3-Level DatePicker & 16pt Constan
     const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement;
     expect(dialog).not.toBeNull();
     expect(dialog.textContent).not.toContain('พ.ศ.');
+    expect(dialog.textContent).toContain('ธันวาคม');
     expect(dialog.textContent).toContain('2569');
+    expect(dialog.textContent).toContain('อา');
+
+    // Click year header button "2569" -> transitions to Year View (2566 - 2570)
+    const yearHeaderBtn = Array.from(dialog.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === '2569'
+    ) as HTMLButtonElement;
+    expect(yearHeaderBtn).toBeTruthy();
+    act(() => {
+      yearHeaderBtn.click();
+    });
 
     // Click year 2570 -> transitions to Month View (12 Thai months)
     const year2570Btn = Array.from(dialog.querySelectorAll('button')).find(

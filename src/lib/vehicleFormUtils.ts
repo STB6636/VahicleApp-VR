@@ -78,3 +78,74 @@ export function isValidAssetCode(raw: string | null | undefined): boolean {
   const digits = trimmed.replace(/\D/g, '');
   return digits.length === 25;
 }
+
+/**
+ * Resolves the canonical ordered list of photo URLs for a vehicle.
+ *
+ * Precedence rule:
+ * - Starts from `v.photo_urls` (when it is an array), trimming non-empty strings
+ *   and deduplicating while preserving order.
+ * - If the cleaned `photo_urls` list is non-empty, it is treated as the source of
+ *   truth (do NOT re-inject `photo_url`, because the user may have intentionally
+ *   deleted the previous primary photo).
+ * - Only falls back to `[v.photo_url.trim()]` when `photo_urls` is missing, null,
+ *   or empty AND `v.photo_url` is a non-empty string.
+ */
+export function resolveVehiclePhotoUrls(
+  v: { photo_urls?: string[] | null; photo_url?: string | null } | null | undefined
+): string[] {
+  const rawList = Array.isArray(v?.photo_urls) ? v.photo_urls : [];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+
+  for (const item of rawList) {
+    const trimmed = typeof item === 'string' ? item.trim() : '';
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      cleaned.push(trimmed);
+    }
+  }
+
+  if (cleaned.length > 0) {
+    return cleaned;
+  }
+
+  const fallback = typeof v?.photo_url === 'string' ? v.photo_url.trim() : '';
+  return fallback ? [fallback] : [];
+}
+
+export interface VehicleEditModalTitleInput {
+  asset_group?: string | null;
+  asset_category?: string | null;
+  is_vessel?: boolean | null;
+  license_plate?: string | null;
+  province?: string | null;
+  vessel_name?: string | null;
+  asset_name?: string | null;
+  vehicle_code?: string | null;
+}
+
+/**
+ * Formats the edit-vehicle modal title according to asset group:
+ * - VESSEL: `แก้ไขยานพาหนะ (${vessel_name || vehicle_code || ''})`
+ * - OTHER:  `แก้ไขยานพาหนะ (${asset_name || vehicle_code || ''})`
+ * - Default (VEHICLE/CAR): `แก้ไขยานพาหนะ (${[license_plate, province].join(' ') || vehicle_code || ''})`
+ */
+export function formatVehicleEditModalTitle(v: VehicleEditModalTitleInput): string {
+  const group = (
+    v?.asset_group?.trim() ||
+    v?.asset_category?.trim() ||
+    (v?.is_vessel ? 'VESSEL' : '')
+  ).toUpperCase();
+  const code = v?.vehicle_code?.trim() || '';
+
+  if (group === 'VESSEL') {
+    return `แก้ไขยานพาหนะ (${v?.vessel_name?.trim() || code})`;
+  }
+  if (group === 'OTHER') {
+    return `แก้ไขยานพาหนะ (${v?.asset_name?.trim() || code})`;
+  }
+
+  const label = [v?.license_plate?.trim(), v?.province?.trim()].filter(Boolean).join(' ');
+  return `แก้ไขยานพาหนะ (${label || code})`;
+}

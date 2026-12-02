@@ -147,6 +147,7 @@ export interface VehicleEnrichedRow {
   latest_file_url: string | null;
   asset_code?: string | null;
   photo_url?: string | null;
+  photo_urls?: string[] | null;
   remarks: string | null;
   linked_vessels_count?: number;
   linked_vessels?: MooringPoleLinkedVessel[];
@@ -183,6 +184,7 @@ export interface VehicleUpsertInput {
   latest_file_url?: string | null;
   asset_code?: string | null;
   photo_url?: string | null;
+  photo_urls?: string[] | null;
   remarks: string | null;
 }
 

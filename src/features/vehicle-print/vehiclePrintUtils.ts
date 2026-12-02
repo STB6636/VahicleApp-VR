@@ -5,8 +5,8 @@ export const A4_PORTRAIT_HEIGHT = 3508;
 export const A4_LANDSCAPE_WIDTH = 3508;
 export const A4_LANDSCAPE_HEIGHT = 2480;
 export const PRINT_FONT_FAMILY = '"Sarabun", sans-serif';
-/** Official Thai government document body font size: 16 pt at 300 DPI (16 * 300 / 72 = 66.67px → 67px). */
-export const FORM_BODY_FONT_PX = 67;
+/** Proportional official document body font size at 300 DPI (34px Sarabun). */
+export const FORM_BODY_FONT_PX = 34;
 
 const ARABIC_TO_THAI: Record<string, string> = {
   '0': '๐',
@@ -122,6 +122,11 @@ export function wrapCanvasText(
     const trimmedPara = para.trim();
     if (!trimmedPara) {
       lines.push('');
+      continue;
+    }
+
+    if (ctx.measureText(trimmedPara).width <= maxWidth) {
+      lines.push(trimmedPara);
       continue;
     }
 
@@ -244,9 +249,8 @@ export function drawWrappedCellLines(
         ? x + width - padX
         : x + padX;
 
-  const maxWidth = Math.max(1, width - padX * 2);
   lines.forEach((line, idx) => {
-    ctx.fillText(line, drawX, startY + idx * options.lineHeight, maxWidth);
+    ctx.fillText(line, drawX, startY + idx * options.lineHeight);
   });
   ctx.restore();
 }

@@ -230,7 +230,7 @@ export function ThaiDatePicker({
     return { yearBe: clampedYearBe, monthIndex: 0 };
   }, [selectedParts, todayParts, currentYearBe, minYearBe, maxYearBe]);
 
-  const [viewMode, setViewMode] = useState<CalendarViewMode>('year');
+  const [viewMode, setViewMode] = useState<CalendarViewMode>('day');
   const [viewYearBe, setViewYearBe] = useState<number>(initialView.yearBe);
   const [viewMonthIndex, setViewMonthIndex] = useState<number>(initialView.monthIndex);
   const [yearPageStartBe, setYearPageStartBe] = useState<number>(() =>
@@ -380,7 +380,7 @@ export function ThaiDatePicker({
     setViewYearBe(clampedYearBe);
     setViewMonthIndex(nextMonthIndex);
     setYearPageStartBe(getYearPageStartBe(clampedYearBe, minYearBe, maxYearBe));
-    setViewMode('year');
+    setViewMode('day');
   };
 
   const handleInputClick = () => {

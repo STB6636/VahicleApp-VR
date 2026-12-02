@@ -19,24 +19,24 @@ export interface Form12RenderInput {
   useThaiNumerals?: boolean;
 }
 
-const MARGIN_X = 80;
-const MARGIN_TOP = 80;
+const MARGIN_X = 120;
+const MARGIN_TOP = 100;
 const MARGIN_BOTTOM = 110;
-const CONTENT_W = A4_LANDSCAPE_WIDTH - MARGIN_X * 2; // 3348px
+const CONTENT_W = A4_LANDSCAPE_WIDTH - MARGIN_X * 2; // 3268px
 const TABLE_BOTTOM_Y = A4_LANDSCAPE_HEIGHT - MARGIN_BOTTOM; // 2370px
 const BORDER_COLOR = '#0F172A';
 
-// Exact 9 official columns summing to 3348px (16 pt / 67px Sarabun overflow-safe widths)
+// Exact 9 official columns summing to 3268px (34px proportional Sarabun layout)
 const FORM12_COLS = [
-  { key: 'seq', label: 'ลำดับที่', width: 148, align: 'center' as const },
-  { key: 'name', label: 'ชื่อของรถ', width: 420, align: 'left' as const },
-  { key: 'spec', label: 'แบบ/รุ่นปี/ขนาด\n(ซีซี)', width: 480, align: 'left' as const },
-  { key: 'plate', label: 'หมายเลขทะเบียน', width: 390, align: 'center' as const },
-  { key: 'org', label: 'สังกัดหน่วยงานใด', width: 460, align: 'left' as const },
-  { key: 'price', label: 'ราคา', width: 410, align: 'right' as const },
-  { key: 'acquired', label: 'วันได้มา', width: 330, align: 'center' as const },
-  { key: 'disposed', label: 'วันจำหน่าย', width: 330, align: 'center' as const },
-  { key: 'remarks', label: 'หมายเหตุ', width: 380, align: 'left' as const },
+  { key: 'seq', label: 'ลำดับที่', width: 150, align: 'center' as const },
+  { key: 'name', label: 'ชื่อของรถ', width: 380, align: 'left' as const },
+  { key: 'spec', label: 'แบบ/รุ่นปี/ขนาด\n(ซีซี)', width: 430, align: 'left' as const },
+  { key: 'plate', label: 'หมายเลขทะเบียน', width: 350, align: 'center' as const },
+  { key: 'org', label: 'สังกัดหน่วยงานใด', width: 500, align: 'left' as const },
+  { key: 'price', label: 'ราคา', width: 310, align: 'right' as const },
+  { key: 'acquired', label: 'วันได้มา', width: 270, align: 'center' as const },
+  { key: 'disposed', label: 'วันจำหน่าย', width: 270, align: 'center' as const },
+  { key: 'remarks', label: 'หมายเหตุ', width: 608, align: 'left' as const },
 ] as const;
 
 interface PageState {
@@ -117,29 +117,29 @@ function drawForm12Header(
 
   // Top-right official form tag
   ctx.fillStyle = BORDER_COLOR;
-  ctx.font = `700 72px ${PRINT_FONT_FAMILY}`;
+  ctx.font = `700 38px ${PRINT_FONT_FAMILY}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'top';
   ctx.fillText(formTag, MARGIN_X + CONTENT_W, MARGIN_TOP);
 
   // Centered main title
-  let y = MARGIN_TOP + 24;
-  ctx.font = `700 84px ${PRINT_FONT_FAMILY}`;
+  let y = MARGIN_TOP + 22;
+  ctx.font = `700 48px ${PRINT_FONT_FAMILY}`;
   ctx.textAlign = 'center';
   ctx.fillText(titleText, A4_LANDSCAPE_WIDTH / 2, y);
-  y += 104;
+  y += 66;
 
   // Centered subtitle
-  ctx.font = `600 72px ${PRINT_FONT_FAMILY}`;
+  ctx.font = `600 40px ${PRINT_FONT_FAMILY}`;
   ctx.fillText(
     toThaiDigits(`ทะเบียนรถของ ${orgText}`, useThaiNumerals),
     A4_LANDSCAPE_WIDTH / 2,
     y
   );
-  y += 96;
+  y += 66;
 
   const tableTopY = y;
-  const headerH = 164;
+  const headerH = 112;
 
   // Subtle header tint for readability while staying official B&W-friendly
   ctx.fillStyle = '#F8FAFC';
@@ -151,7 +151,7 @@ function drawForm12Header(
   ctx.strokeRect(MARGIN_X, tableTopY, CONTENT_W, headerH);
 
   // Draw column header labels
-  ctx.font = `700 58px ${PRINT_FONT_FAMILY}`;
+  ctx.font = `700 32px ${PRINT_FONT_FAMILY}`;
   let x = MARGIN_X;
   for (const col of FORM12_COLS) {
     const labelLines = wrapCanvasText(ctx, col.label, col.width - 16);
@@ -160,7 +160,7 @@ function drawForm12Header(
       valign: 'middle',
       padX: 8,
       padY: 8,
-      lineHeight: 68,
+      lineHeight: 40,
       color: BORDER_COLOR,
     });
     x += col.width;
@@ -198,7 +198,7 @@ function finalizeForm12PageGrid(
 
   // Page footer
   ctx.fillStyle = '#334155';
-  ctx.font = `400 48px ${PRINT_FONT_FAMILY}`;
+  ctx.font = `400 28px ${PRINT_FONT_FAMILY}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'top';
   ctx.fillText(
@@ -230,9 +230,9 @@ export async function renderForm12Pages(input: Form12RenderInput): Promise<strin
   };
 
   let page = startNewPage();
-  const lineHeight = 82;
+  const lineHeight = 46;
   const padX = 14;
-  const padY = 16;
+  const padY = 10;
 
   input.vehicles.forEach((v, idx) => {
     const cells = buildForm12RowCells(v, idx + 1, useThaiNumerals);
@@ -241,7 +241,7 @@ export async function renderForm12Pages(input: Form12RenderInput): Promise<strin
       wrapCanvasText(page.ctx, cells[cIdx], col.width - padX * 2)
     );
     const maxLines = Math.max(1, ...wrappedCols.map((l) => l.length));
-    const rowH = Math.max(114, maxLines * lineHeight + padY * 2);
+    const rowH = Math.max(66, maxLines * lineHeight + padY * 2);
 
     if (page.y + rowH > TABLE_BOTTOM_Y) {
       page = startNewPage();

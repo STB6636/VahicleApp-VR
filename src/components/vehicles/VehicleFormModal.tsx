@@ -11,6 +11,10 @@ import {
 } from '@/components/common/ThaiDatePicker';
 import { SmartCaretakerCombobox } from '@/components/common/SmartCaretakerCombobox';
 import { VehicleStatusBadge } from '@/components/common/VehicleStatusBadge';
+import {
+  getDrivePhotoDisplayUrl,
+  getDrivePhotoThumbUrl,
+} from '@/components/vehicles/VehiclePhotoLightbox';
 import { vehicleService } from '@/services/vehicleService';
 import { portalDirectoryService } from '@/services/portalDirectoryService';
 import {
@@ -18,7 +22,6 @@ import {
   extractGoogleDriveId,
   isValidGasExecUrl,
   validateAttachmentFile,
-  validateImageFile,
 } from '@/services/driveBridgeService';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { QUERY_KEYS } from '@/lib/queryClient';
@@ -30,11 +33,17 @@ import {
 import { formatVehicleCaretakerPositionLevel } from '@/lib/caretakerFormatter';
 import { getTodayIsoBangkok } from '@/lib/thaiDate';
 import {
+  compressVehicleImage,
+  validateVehicleImageFile,
+} from '@/lib/imageCompressor';
+import {
   containsThaiText,
   formatAssetCodeDisplay,
+  formatVehicleEditModalTitle,
   isValidAssetCode,
   normalizeEnglishUpper,
   normalizeThaiLicensePlate,
+  resolveVehiclePhotoUrls,
   stripAssetCodeDigits,
 } from '@/lib/vehicleFormUtils';
 import { useAuthStore, isVehicleSuperAdmin } from '@/stores/useAuthStore';
@@ -224,14 +233,21 @@ export function VehicleFormModal({
   const [vesselFile, setVesselFile] = useState<File | null>(null);
   const [licenseDocFile, setLicenseDocFile] = useState<File | null>(null);
   const [existingLicenseDocUrl, setExistingLicenseDocUrl] = useState<string | null>(null);
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
-  const [existingPhotoUrl, setExistingPhotoUrl] = useState<string | null>(null);
+  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
+  const [photoUploadProgress, setPhotoUploadProgress] = useState<{
+    current: number;
+    total: number;
+    fileName: string;
+  } | null>(null);
   const [linkedVessels, setLinkedVessels] = useState<LinkedVesselDraft[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const licenseDocInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const photoUploadSessionRef = useRef(0);
+  const isUploadingPhotosRef = useRef(false);
+
+  const isUploadingPhotos = photoUploadProgress !== null;
 
   const { settings } = useAppSettings(open);
   const warningDays = settings.warningDaysBefore;
@@ -250,18 +266,13 @@ export function VehicleFormModal({
     isValidGasExecUrl(driveBridgeUrl) && extractGoogleDriveId(vehiclePhotoFolderId)
   );
 
-  // Manage object URL preview for newly picked vehicle photo
+  // Invalidate any in-flight photo upload session on unmount
   useEffect(() => {
-    if (!photoFile) {
-      setPhotoPreviewUrl(null);
-      return;
-    }
-    const objectUrl = URL.createObjectURL(photoFile);
-    setPhotoPreviewUrl(objectUrl);
     return () => {
-      URL.revokeObjectURL(objectUrl);
+      photoUploadSessionRef.current += 1;
+      isUploadingPhotosRef.current = false;
     };
-  }, [photoFile]);
+  }, []);
 
   const { data: orgUnits = [], isLoading: loadingOrgUnits } = useQuery({
     queryKey: QUERY_KEYS.portalOrgUnits,
@@ -275,6 +286,7 @@ export function VehicleFormModal({
     control,
     handleSubmit,
     watch,
+    getValues,
     reset,
     setValue,
     setError,
@@ -338,6 +350,9 @@ export function VehicleFormModal({
   useEffect(() => {
     if (!open) {
       wasOpenRef.current = false;
+      photoUploadSessionRef.current += 1;
+      isUploadingPhotosRef.current = false;
+      setPhotoUploadProgress(null);
       return;
     }
     if (wasOpenRef.current) return;
@@ -347,7 +362,7 @@ export function VehicleFormModal({
     setFormError(null);
     setVesselFile(null);
     setLicenseDocFile(null);
-    setPhotoFile(null);
+    setPhotoUploadProgress(null);
     if (licenseDocInputRef.current) licenseDocInputRef.current.value = '';
     if (photoInputRef.current) photoInputRef.current.value = '';
     setShowAllInOrg(false);
@@ -355,7 +370,7 @@ export function VehicleFormModal({
     if (editingVehicle) {
       setUseCaretaker(Boolean(editingVehicle.caretaker_personnel_id));
       setExistingLicenseDocUrl(editingVehicle.license_doc_url ?? null);
-      setExistingPhotoUrl(editingVehicle.photo_url ?? null);
+      setPhotoUrls(resolveVehiclePhotoUrls(editingVehicle));
       const initialLinked: LinkedVesselDraft[] = (editingVehicle.linked_vessels ?? []).map(
         (lv, idx) => ({
           key: lv.id || `lv-edit-${idx}`,
@@ -404,7 +419,7 @@ export function VehicleFormModal({
     } else {
       setUseCaretaker(false);
       setExistingLicenseDocUrl(null);
-      setExistingPhotoUrl(null);
+      setPhotoUrls([]);
       setLinkedVessels([]);
       const defaultOfficeId =
         scopedOfficeId ||
@@ -595,10 +610,112 @@ export function VehicleFormModal({
     };
   }, [errors]);
 
-  const existingPhotoDriveId = extractGoogleDriveId(existingPhotoUrl);
-  const existingPhotoThumbUrl = existingPhotoDriveId
-    ? `https://drive.google.com/thumbnail?id=${existingPhotoDriveId}&sz=w800`
-    : existingPhotoUrl || null;
+  const handleSetPrimaryPhoto = (index: number) => {
+    setPhotoUrls((prev) => {
+      if (index <= 0 || index >= prev.length) return prev;
+      const selected = prev[index];
+      return [selected, ...prev.slice(0, index), ...prev.slice(index + 1)];
+    });
+  };
+
+  const handleRemovePhoto = (index: number) => {
+    setPhotoUrls((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handlePhotoFilesSelected = async (fileList: FileList | null) => {
+    if (isUploadingPhotosRef.current) return;
+    const files = Array.from(fileList ?? []);
+    if (files.length === 0) return;
+
+    const validFiles: File[] = [];
+    const invalidMessages: string[] = [];
+
+    for (const file of files) {
+      const validationErr = validateVehicleImageFile(file);
+      if (validationErr) {
+        invalidMessages.push(`${file.name}: ${validationErr}`);
+      } else {
+        validFiles.push(file);
+      }
+    }
+
+    if (invalidMessages.length > 0) {
+      showToast(`ข้ามไฟล์ที่ไม่ถูกต้อง: ${invalidMessages.join(' · ')}`, 'warning');
+    }
+
+    if (validFiles.length === 0) return;
+
+    setFormError(null);
+    isUploadingPhotosRef.current = true;
+    const sessionId = photoUploadSessionRef.current;
+    let succeededCount = 0;
+    let failedCount = 0;
+
+    try {
+      for (let i = 0; i < validFiles.length; i++) {
+        if (photoUploadSessionRef.current !== sessionId) return;
+        const rawFile = validFiles[i];
+        setPhotoUploadProgress({
+          current: i + 1,
+          total: validFiles.length,
+          fileName: rawFile.name,
+        });
+
+        try {
+          const compressed = await compressVehicleImage(rawFile);
+          if (photoUploadSessionRef.current !== sessionId) return;
+
+          const currentValues = getValues();
+          const vehicleCode = editingVehicle?.vehicle_code || 'NEW-VEHICLE';
+          const photoLabel = isOther
+            ? currentValues.asset_name?.trim() || currentValues.license_no?.trim() || vehicleCode
+            : isVessel
+              ? currentValues.vessel_license_no?.trim() ||
+                currentValues.vessel_name?.trim() ||
+                vehicleCode
+              : normalizeThaiLicensePlate(currentValues.license_plate || '') || vehicleCode;
+
+          const uploadRes = await driveBridgeService.uploadFile({
+            bridgeUrl: driveBridgeUrl,
+            folderIdOrUrl: vehiclePhotoFolderId,
+            vehicleCode,
+            vehicleLabel: photoLabel,
+            level1FolderLabel: photoLabel,
+            existingFolderId: null,
+            targetType: 'vehicle_photo',
+            file: compressed.file,
+            maxFileMb,
+          });
+
+          if (photoUploadSessionRef.current !== sessionId) return;
+          const uploadedUrl = String(uploadRes.url || '').trim();
+          if (!uploadedUrl) {
+            throw new Error('ไม่ได้รับลิงก์รูปภาพจาก Google Drive');
+          }
+          setPhotoUrls((prev) => (prev.includes(uploadedUrl) ? prev : [...prev, uploadedUrl]));
+          succeededCount += 1;
+        } catch (err) {
+          if (photoUploadSessionRef.current !== sessionId) return;
+          failedCount += 1;
+          showToast(
+            `อัปโหลดรูป "${rawFile.name}" ไม่สำเร็จ: ${
+              err instanceof Error ? err.message : 'กรุณาลองใหม่'
+            }`,
+            'warning'
+          );
+        }
+      }
+
+      if (photoUploadSessionRef.current === sessionId && succeededCount > 0 && failedCount === 0) {
+        showToast(`บีบอัดและอัปโหลดรูปยานพาหนะเรียบร้อยแล้ว (${succeededCount} รูป)`, 'success');
+      }
+    } finally {
+      if (photoUploadSessionRef.current === sessionId) {
+        isUploadingPhotosRef.current = false;
+        setPhotoUploadProgress(null);
+      }
+    }
+  };
 
   const assetCodeDigitsCount = stripAssetCodeDigits(watchedAssetCode || '').length;
 
@@ -629,6 +746,10 @@ export function VehicleFormModal({
   };
 
   const onSubmit = async (values: VehicleFormValues) => {
+    if (isUploadingPhotos) {
+      setFormError('กรุณารอให้การอัปโหลดรูปภาพเสร็จสิ้นก่อนบันทึกข้อมูล');
+      return;
+    }
     setFormError(null);
 
     if (isUnassignedAdmin) {
@@ -799,7 +920,8 @@ export function VehicleFormModal({
         brand: isCar ? normalizedBrand : null,
         model: isCar ? normalizedModel : null,
         asset_code: normalizedAssetCode,
-        photo_url: editingVehicle ? existingPhotoUrl : null,
+        photo_urls: photoUrls,
+        photo_url: photoUrls[0] ?? null,
         model_year: isCar ? parsedYear : null,
         engine_cc: isCar ? parsedCc : null,
         price: isCar ? parsedPrice : null,
@@ -828,18 +950,10 @@ export function VehicleFormModal({
           }))
         : [];
 
-      const resolvePhotoFolderLabel = (vehicleCode: string) =>
-        isOther
-          ? values.asset_name?.trim() || values.license_no?.trim() || vehicleCode
-          : isVessel
-            ? values.vessel_license_no?.trim() || values.vessel_name?.trim() || vehicleCode
-            : normalizedPlate || vehicleCode;
-
       if (editingVehicle) {
         let attachmentFolderId = editingVehicle.attachment_folder_id ?? null;
         let latestFileUrl = editingVehicle.latest_file_url ?? null;
         let licenseDocUrl = isOther ? existingLicenseDocUrl : null;
-        const partialWarnings: string[] = [];
 
         // If user explicitly removed the existing license doc on an OTHER asset, clear matching latest_file_url too
         if (
@@ -903,41 +1017,7 @@ export function VehicleFormModal({
           await vehicleService.syncMooringPoleVessels(editingVehicle.id, linkedVesselsPayload);
         }
 
-        // Upload vehicle photo independently using partial updateVehicleAttachment
-        if (photoFile) {
-          try {
-            const photoLabel = resolvePhotoFolderLabel(editingVehicle.vehicle_code);
-            const photoUploadRes = await driveBridgeService.uploadFile({
-              bridgeUrl: driveBridgeUrl,
-              folderIdOrUrl: vehiclePhotoFolderId,
-              vehicleCode: editingVehicle.vehicle_code,
-              vehicleLabel: photoLabel,
-              level1FolderLabel: photoLabel,
-              existingFolderId: null,
-              targetType: 'vehicle_photo',
-              file: photoFile,
-              maxFileMb,
-            });
-            await vehicleService.updateVehicleAttachment(editingVehicle.id, {
-              photo_url: photoUploadRes.url,
-            });
-          } catch (photoErr) {
-            partialWarnings.push(
-              `อัปโหลดรูปยานพาหนะไม่สำเร็จ: ${
-                photoErr instanceof Error ? photoErr.message : 'กรุณาลองใหม่ในหน้าแก้ไข'
-              }`
-            );
-          }
-        }
-
-        if (partialWarnings.length > 0) {
-          showToast(
-            `บันทึกการแก้ไข ${editingVehicle.vehicle_code} แล้ว แต่${partialWarnings.join(' · ')}`,
-            'warning'
-          );
-        } else {
-          showToast('บันทึกการแก้ไขข้อมูลยานพาหนะเรียบร้อยแล้ว', 'success');
-        }
+        showToast('บันทึกการแก้ไขข้อมูลยานพาหนะเรียบร้อยแล้ว', 'success');
       } else {
         // Create vehicle first to obtain real `VHxxxx` code (prevents `NEW-VESSEL` folder & orphan files)
         const created = await vehicleService.createVehicle(basePayload);
@@ -1011,33 +1091,6 @@ export function VehicleFormModal({
           }
         }
 
-        // Upload vehicle photo independently of vesselFile / licenseDocFile
-        if (photoFile) {
-          try {
-            const photoLabel = resolvePhotoFolderLabel(created.vehicle_code);
-            const photoUploadRes = await driveBridgeService.uploadFile({
-              bridgeUrl: driveBridgeUrl,
-              folderIdOrUrl: vehiclePhotoFolderId,
-              vehicleCode: created.vehicle_code,
-              vehicleLabel: photoLabel,
-              level1FolderLabel: photoLabel,
-              existingFolderId: null,
-              targetType: 'vehicle_photo',
-              file: photoFile,
-              maxFileMb,
-            });
-            await vehicleService.updateVehicleAttachment(created.id, {
-              photo_url: photoUploadRes.url,
-            });
-          } catch (photoErr) {
-            partialWarnings.push(
-              `อัปโหลดรูปยานพาหนะไม่สำเร็จ: ${
-                photoErr instanceof Error ? photoErr.message : 'กรุณาแนบใหม่ในหน้าแก้ไข'
-              }`
-            );
-          }
-        }
-
         if (partialWarnings.length > 0) {
           showToast(
             `บันทึกข้อมูล ${created.vehicle_code} แล้ว แต่${partialWarnings.join(' · ')}`,
@@ -1062,7 +1115,7 @@ export function VehicleFormModal({
     <ResponsiveModal
       open={open}
       onClose={onClose}
-      title={editingVehicle ? `แก้ไขยานพาหนะ (${editingVehicle.vehicle_code})` : 'เพิ่มยานพาหนะราชการใหม่'}
+      title={editingVehicle ? formatVehicleEditModalTitle(editingVehicle) : 'เพิ่มยานพาหนะราชการใหม่'}
       subtitle={
         isOther
           ? 'โหมดข้อมูลทรัพย์สินอื่นๆ (เช่น เสาผูกเรือ) ใบอนุญาต และรายการเรือที่ผูก'
@@ -1072,16 +1125,21 @@ export function VehicleFormModal({
       }
       icon={isOther ? selectedType?.icon_name || 'fa-anchor' : isVessel ? 'fa-ship' : 'fa-car-side'}
       size="xl"
-      preventBackdropClose={submitting}
+      preventBackdropClose={submitting || isUploadingPhotos}
       footer={
         <>
-          <button type="button" onClick={onClose} disabled={submitting} className="bma-btn-outline">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting || isUploadingPhotos}
+            className="bma-btn-outline"
+          >
             ยกเลิก
           </button>
           <button
             type="submit"
             form="vehicle-form-root"
-            disabled={submitting || isUnassignedAdmin}
+            disabled={submitting || isUploadingPhotos || isUnassignedAdmin}
             className="bma-btn-primary"
           >
             <i className={`fa-solid ${submitting ? 'fa-spinner fa-spin' : 'fa-floppy-disk'}`} />
@@ -1666,62 +1724,48 @@ export function VehicleFormModal({
             </div>
           </div>
 
-          {/* Vehicle Photo Upload (Google Drive — Optional) */}
+          {/* Vehicle Multi-Photo Upload (Google Drive — Optional) */}
           <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430]/60 p-4 space-y-3">
-            <p className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
-              <i className="fa-solid fa-camera text-[#6D28D9] dark:text-violet-300" />
-              รูปยานพาหนะ (Google Drive — ไม่บังคับ · JPG / PNG สูงสุด {maxFileMb} MB)
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                <i className="fa-solid fa-camera text-[#6D28D9] dark:text-violet-300" />
+                รูปยานพาหนะ (Google Drive — เลือกได้หลายรูป · JPG / PNG สูงสุด 10 MB/รูป · บีบอัดอัตโนมัติ)
+              </p>
+              {photoUrls.length > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#F3EEFF] dark:bg-violet-900/50 px-2.5 py-0.5 text-[11px] font-bold text-[#6D28D9] dark:text-violet-200">
+                  <i className="fa-solid fa-images text-[10px]" />
+                  {photoUrls.length} รูป
+                </span>
+              )}
+            </div>
 
             {canUploadVehiclePhoto ? (
               <div className="space-y-2.5">
                 <input
                   ref={photoInputRef}
                   type="file"
+                  multiple
                   accept="image/jpeg,image/png"
+                  disabled={isUploadingPhotos || submitting}
                   onChange={(e) => {
-                    const f = e.target.files?.[0] ?? null;
-                    if (f) {
-                      const check = validateImageFile(f, maxFileMb);
-                      if (!check.valid) {
-                        setFormError(check.error || 'ไฟล์รูปภาพไม่ถูกต้อง');
-                        e.target.value = '';
-                        setPhotoFile(null);
-                        return;
-                      }
-                    }
-                    setFormError(null);
-                    setPhotoFile(f);
+                    const files = e.target.files;
+                    void handlePhotoFilesSelected(files);
+                    e.target.value = '';
                   }}
-                  className="bma-input text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-[#6D28D9] file:text-white file:text-xs file:font-bold"
+                  className="bma-input text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-[#6D28D9] file:text-white file:text-xs file:font-bold disabled:opacity-60"
                 />
 
-                {photoFile && photoPreviewUrl && (
-                  <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-[#6D28D9] dark:text-violet-300 truncate">
-                        <i className="fa-solid fa-image mr-1.5" />
-                        รูปใหม่ที่เลือก: {photoFile.name}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPhotoFile(null);
-                          if (photoInputRef.current) photoInputRef.current.value = '';
-                        }}
-                        className="text-rose-600 dark:text-rose-400 hover:underline font-bold shrink-0"
-                      >
-                        <i className="fa-solid fa-xmark mr-1" />
-                        นำออก
-                      </button>
-                    </div>
-                    <div className="rounded-lg bg-white dark:bg-[#1B1430] p-2 flex items-center justify-center">
-                      <img
-                        src={photoPreviewUrl}
-                        alt="ตัวอย่างรูปยานพาหนะ"
-                        className="max-h-56 w-auto max-w-full rounded-lg object-contain"
-                      />
-                    </div>
+                {photoUploadProgress && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="rounded-xl bg-[#F3EEFF] dark:bg-violet-950/50 border border-[#D8C7F7] dark:border-violet-700/70 px-3.5 py-2.5 text-xs text-[#5B21B6] dark:text-violet-200 flex items-center gap-2.5"
+                  >
+                    <i className="fa-solid fa-spinner fa-spin shrink-0" />
+                    <span className="truncate font-semibold">
+                      กำลังบีบอัดและอัปโหลดรูปที่ {photoUploadProgress.current}/{photoUploadProgress.total}... (
+                      {photoUploadProgress.fileName})
+                    </span>
                   </div>
                 )}
               </div>
@@ -1733,37 +1777,82 @@ export function VehicleFormModal({
               </div>
             )}
 
-            {/* Existing saved photo preview + remove button (works even if Drive Bridge is not configured) */}
-            {existingPhotoUrl && !photoFile && (
-              <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <a
-                    href={existingPhotoUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 font-bold text-[#6D28D9] dark:text-violet-300 hover:underline"
-                  >
-                    <i className="fa-solid fa-up-right-from-square" />
-                    เปิดรูปเต็มใน Google Drive
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => setExistingPhotoUrl(null)}
-                    className="text-rose-600 dark:text-rose-400 hover:underline font-bold shrink-0"
-                  >
-                    <i className="fa-solid fa-trash-can mr-1" />
-                    ลบรูปยานพาหนะ
-                  </button>
-                </div>
-                {existingPhotoThumbUrl && (
-                  <div className="rounded-lg bg-white dark:bg-[#1B1430] p-2 flex items-center justify-center">
-                    <img
-                      src={existingPhotoThumbUrl}
-                      alt={editingVehicle?.vehicle_label || 'รูปยานพาหนะ'}
-                      className="max-h-56 w-auto max-w-full rounded-lg object-contain"
-                    />
-                  </div>
-                )}
+            {/* Thumbnail Grid of existing + newly uploaded photos (works even if Drive Bridge is not configured) */}
+            {photoUrls.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-1">
+                {photoUrls.map((url, idx) => {
+                  const isPrimary = idx === 0;
+                  const thumbUrl = getDrivePhotoThumbUrl(url, 800);
+                  const fallbackDisplayUrl = getDrivePhotoDisplayUrl(url, 800);
+                  return (
+                    <div
+                      key={`${url}-${idx}`}
+                      className={`group rounded-xl border overflow-hidden bg-[#FAF8FF] dark:bg-[#251C42] flex flex-col ${
+                        isPrimary
+                          ? 'border-[#6D28D9] ring-1 ring-[#6D28D9]/30 dark:border-violet-400'
+                          : 'border-[#E4DCF5] dark:border-[#3B2D66]'
+                      }`}
+                    >
+                      <div className="relative aspect-[4/3] bg-white dark:bg-[#1B1430] overflow-hidden">
+                        <a
+                          href={url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="เปิดรูปเต็มใน Google Drive"
+                          className="block w-full h-full"
+                        >
+                          <img
+                            src={thumbUrl}
+                            alt={`รูปยานพาหนะที่ ${idx + 1}`}
+                            loading="lazy"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (img.dataset.fb) return;
+                              img.dataset.fb = '1';
+                              if (fallbackDisplayUrl && fallbackDisplayUrl !== thumbUrl) {
+                                img.src = fallbackDisplayUrl;
+                              }
+                            }}
+                            className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+                          />
+                        </a>
+                        {isPrimary && (
+                          <span className="absolute top-1.5 left-1.5 rounded-md bg-[#6D28D9]/90 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
+                            รูปหลัก
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-2 flex items-center justify-between gap-1.5 text-[11px]">
+                        {isPrimary ? (
+                          <span className="text-slate-500 dark:text-slate-400 font-semibold truncate">
+                            <i className="fa-solid fa-star text-amber-500 mr-1" />
+                            รูปหลัก
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isUploadingPhotos || submitting}
+                            onClick={() => handleSetPrimaryPhoto(idx)}
+                            className="text-[#6D28D9] dark:text-violet-300 hover:underline font-bold truncate disabled:opacity-50"
+                          >
+                            ตั้งเป็นรูปหลัก
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isUploadingPhotos || submitting}
+                          onClick={() => handleRemovePhoto(idx)}
+                          aria-label={`ลบรูปที่ ${idx + 1}`}
+                          className="text-rose-600 dark:text-rose-400 hover:underline font-bold shrink-0 disabled:opacity-50"
+                        >
+                          <i className="fa-solid fa-trash-can mr-1" />
+                          ลบ
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

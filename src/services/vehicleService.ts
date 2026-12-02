@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabaseClient';
-import { isValidAssetCode, stripAssetCodeDigits } from '@/lib/vehicleFormUtils';
+import { isValidAssetCode, resolveVehiclePhotoUrls, stripAssetCodeDigits } from '@/lib/vehicleFormUtils';
 import { useAuthStore } from '@/stores/useAuthStore';
 import type {
   AppSettingRow,
@@ -80,6 +80,46 @@ function normalizeAssetCodeForDb(raw: string | null | undefined): string | null 
     throw new Error('เลขครุภัณฑ์ต้องเป็นตัวเลขครบ 25 หลัก');
   }
   return stripAssetCodeDigits(trimmed);
+}
+
+/**
+ * Normalizes `photo_urls` and legacy `photo_url` for write paths (`createVehicle`,
+ * `updateVehicle`, `updateVehicleAttachment`).
+ *
+ * - If `photo_urls` is an array (including `[]`), it is authoritative: clean/dedupe
+ *   and sync `photo_url = cleaned[0] ?? null`.
+ * - Else if `photo_url` is provided (including `null` or `""`), sync `photo_url`
+ *   (trimmed or `null`) and `photo_urls = cleanedUrl ? [cleanedUrl] : []`.
+ * - Else if `photo_urls === null` (explicitly null without `photo_url`), coerce to
+ *   `photo_urls: [], photo_url: null` to satisfy the DB `NOT NULL` constraint.
+ * - Else (both omitted / `undefined`), return `null` so partial updates leave photo
+ *   columns untouched.
+ */
+function normalizePhotoFieldsForWrite(input: {
+  photo_urls?: string[] | null;
+  photo_url?: string | null;
+}): { photo_urls: string[]; photo_url: string | null } | null {
+  if (Array.isArray(input.photo_urls)) {
+    const cleaned = resolveVehiclePhotoUrls({ photo_urls: input.photo_urls });
+    return {
+      photo_urls: cleaned,
+      photo_url: cleaned[0] ?? null,
+    };
+  }
+  if (input.photo_url !== undefined) {
+    const cleanedUrl = typeof input.photo_url === 'string' ? input.photo_url.trim() || null : null;
+    return {
+      photo_url: cleanedUrl,
+      photo_urls: cleanedUrl ? [cleanedUrl] : [],
+    };
+  }
+  if (input.photo_urls === null) {
+    return {
+      photo_urls: [],
+      photo_url: null,
+    };
+  }
+  return null;
 }
 
 export const VEHICLE_TYPE_CODE_REGEX = /^[A-Z0-9][A-Z0-9_]{0,29}$/;
@@ -382,14 +422,18 @@ export const vehicleService = {
     const { userId } = getCurrentActor();
     const usageType = input.vehicle_usage_type === 'POSITION' ? 'POSITION' : 'CENTRAL';
     const normalizedAssetCode = normalizeAssetCodeForDb(input.asset_code);
-    const normalizedPhotoUrl = input.photo_url?.trim() || null;
+    const normalizedPhotos = normalizePhotoFieldsForWrite({
+      photo_urls: input.photo_urls,
+      photo_url: input.photo_url,
+    }) ?? { photo_urls: [], photo_url: null };
     const { data, error } = await supabase
       .from('vehicles')
       .insert({
         ...input,
         vehicle_usage_type: usageType,
         asset_code: normalizedAssetCode,
-        photo_url: normalizedPhotoUrl,
+        photo_url: normalizedPhotos.photo_url,
+        photo_urls: normalizedPhotos.photo_urls,
         created_by: userId,
         updated_by: userId,
       })
@@ -423,8 +467,13 @@ export const vehicleService = {
     if (input.asset_code !== undefined) {
       updatePayload.asset_code = normalizeAssetCodeForDb(input.asset_code);
     }
-    if (input.photo_url !== undefined) {
-      updatePayload.photo_url = input.photo_url?.trim() || null;
+    const normalizedPhotos = normalizePhotoFieldsForWrite({
+      photo_urls: input.photo_urls,
+      photo_url: input.photo_url,
+    });
+    if (normalizedPhotos) {
+      updatePayload.photo_urls = normalizedPhotos.photo_urls;
+      updatePayload.photo_url = normalizedPhotos.photo_url;
     }
     const { data, error } = await supabase
       .from('vehicles')
@@ -453,6 +502,7 @@ export const vehicleService = {
       latest_file_url?: string | null;
       license_doc_url?: string | null;
       photo_url?: string | null;
+      photo_urls?: string[] | null;
     }
   ): Promise<void> {
     const { userId } = getCurrentActor();
@@ -468,8 +518,13 @@ export const vehicleService = {
     if (attachment.license_doc_url !== undefined) {
       payload.license_doc_url = attachment.license_doc_url;
     }
-    if (attachment.photo_url !== undefined) {
-      payload.photo_url = attachment.photo_url;
+    const normalizedPhotos = normalizePhotoFieldsForWrite({
+      photo_urls: attachment.photo_urls,
+      photo_url: attachment.photo_url,
+    });
+    if (normalizedPhotos) {
+      payload.photo_urls = normalizedPhotos.photo_urls;
+      payload.photo_url = normalizedPhotos.photo_url;
     }
     const { error } = await supabase
       .from('vehicles')

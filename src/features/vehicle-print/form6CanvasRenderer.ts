@@ -34,23 +34,23 @@ export interface Form6Entry {
   remarks: string;
 }
 
-const MARGIN_X = 80;
-const MARGIN_TOP = 90;
+const MARGIN_X = 120;
+const MARGIN_TOP = 105;
 const MARGIN_BOTTOM = 115;
-const CONTENT_W = A4_PORTRAIT_WIDTH - MARGIN_X * 2; // 2320px
+const CONTENT_W = A4_PORTRAIT_WIDTH - MARGIN_X * 2; // 2240px
 const TABLE_BOTTOM_Y = A4_PORTRAIT_HEIGHT - MARGIN_BOTTOM; // 3393px
 const BORDER_COLOR = '#0F172A';
 
-// 7 columns with split sub-columns under "จำนวนเงิน" (บาท | สต.) summing to 2320px (16 pt / 67px Sarabun)
+// 7 columns with split sub-columns under "จำนวนเงิน" (บาท | สต.) summing to 2240px (34px proportional Sarabun layout)
 const COL_W = {
-  seq: 130,
-  odometer: 270,
-  item: 580,
-  baht: 260,
-  satang: 110,
-  location: 340,
-  inspectionDate: 320,
-  remarks: 310,
+  seq: 140,
+  odometer: 250,
+  item: 590,
+  baht: 205,
+  satang: 95,
+  location: 360,
+  inspectionDate: 255,
+  remarks: 345,
 } as const;
 
 const COL_X = {
@@ -224,7 +224,7 @@ function drawDottedField(
 ): number {
   ctx.save();
   ctx.fillStyle = BORDER_COLOR;
-  ctx.font = `600 ${FORM_BODY_FONT_PX}px ${PRINT_FONT_FAMILY}`;
+  ctx.font = `600 36px ${PRINT_FONT_FAMILY}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText(label, x, y);
@@ -232,7 +232,7 @@ function drawDottedField(
 
   const lineStartX = x + labelW + 14;
   const lineEndX = x + fieldWidth;
-  const baselineY = y + 74;
+  const baselineY = y + 44;
 
   // Dotted underline
   ctx.strokeStyle = BORDER_COLOR;
@@ -244,12 +244,22 @@ function drawDottedField(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Filled value centered over dotted line
+  // Filled value centered over dotted line — step down font size cleanly (36px -> 26px) instead of squishing
   if (value.trim()) {
+    const trimmedVal = value.trim();
     const valueMaxW = Math.max(1, lineEndX - lineStartX - 16);
-    ctx.font = `700 ${FORM_BODY_FONT_PX}px ${PRINT_FONT_FAMILY}`;
+    let chosenFs = 26;
+    for (let fs = 36; fs >= 26; fs -= 2) {
+      ctx.font = `700 ${fs}px ${PRINT_FONT_FAMILY}`;
+      if (ctx.measureText(trimmedVal).width <= valueMaxW) {
+        chosenFs = fs;
+        break;
+      }
+    }
+    ctx.font = `700 ${chosenFs}px ${PRINT_FONT_FAMILY}`;
     ctx.textAlign = 'center';
-    ctx.fillText(value.trim(), (lineStartX + lineEndX) / 2, y, valueMaxW);
+    const yOffset = Math.round((36 - chosenFs) / 2);
+    ctx.fillText(trimmedVal, (lineStartX + lineEndX) / 2, y + yOffset);
   }
 
   ctx.restore();
@@ -263,17 +273,17 @@ function drawForm6Header(
 ): { tableTopY: number; headerTopTierH: number; bodyStartY: number } {
   // Top-right official label: แบบ ๖
   ctx.fillStyle = BORDER_COLOR;
-  ctx.font = `700 72px ${PRINT_FONT_FAMILY}`;
+  ctx.font = `700 38px ${PRINT_FONT_FAMILY}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'top';
   ctx.fillText(toThaiDigits('แบบ 6', useThaiNumerals), MARGIN_X + CONTENT_W, MARGIN_TOP);
 
   // Centered title: รายละเอียดการซ่อมบำรุง
   let y = MARGIN_TOP + 24;
-  ctx.font = `700 80px ${PRINT_FONT_FAMILY}`;
+  ctx.font = `700 48px ${PRINT_FONT_FAMILY}`;
   ctx.textAlign = 'center';
   ctx.fillText('รายละเอียดการซ่อมบำรุง', A4_PORTRAIT_WIDTH / 2, y);
-  y += 106;
+  y += 74;
 
   // Subtitle line: รถ .................. หมายเลขทะเบียน ..................
   const vehicleName = toThaiDigits(
@@ -285,17 +295,17 @@ function drawForm6Header(
     useThaiNumerals
   );
 
-  const leftFieldW = 1120;
-  const gap = 40;
+  const leftFieldW = 1060;
+  const gap = 50;
   const rightFieldW = CONTENT_W - leftFieldW - gap;
 
   drawDottedField(ctx, 'รถ', vehicleName, MARGIN_X, y, leftFieldW);
   drawDottedField(ctx, 'หมายเลขทะเบียน', plateText, MARGIN_X + leftFieldW + gap, y, rightFieldW);
-  y += 96;
+  y += 72;
 
   const tableTopY = y;
-  const headerTopTierH = 86;
-  const headerBottomTierH = 78;
+  const headerTopTierH = 60;
+  const headerBottomTierH = 56;
   const headerTotalH = headerTopTierH + headerBottomTierH;
 
   // Header background tint
@@ -314,7 +324,7 @@ function drawForm6Header(
   ctx.stroke();
 
   // Header text labels
-  ctx.font = `700 54px ${PRINT_FONT_FAMILY}`;
+  ctx.font = `700 32px ${PRINT_FONT_FAMILY}`;
   const seqHeaderLines = wrapCanvasText(ctx, 'ลำดับที่', COL_W.seq - 16);
 
   drawWrappedCellLines(ctx, seqHeaderLines, COL_X.seq, tableTopY, COL_W.seq, headerTotalH, {
@@ -322,7 +332,7 @@ function drawForm6Header(
     valign: 'middle',
     padX: 8,
     padY: 6,
-    lineHeight: 62,
+    lineHeight: 38,
     color: BORDER_COLOR,
   });
   drawWrappedCellLines(
@@ -332,14 +342,14 @@ function drawForm6Header(
     tableTopY,
     COL_W.odometer,
     headerTotalH,
-    { align: 'center', valign: 'middle', padX: 8, padY: 6, lineHeight: 62, color: BORDER_COLOR }
+    { align: 'center', valign: 'middle', padX: 8, padY: 6, lineHeight: 38, color: BORDER_COLOR }
   );
   drawWrappedCellLines(ctx, ['รายการซ่อม'], COL_X.item, tableTopY, COL_W.item, headerTotalH, {
     align: 'center',
     valign: 'middle',
     padX: 8,
     padY: 6,
-    lineHeight: 62,
+    lineHeight: 38,
     color: BORDER_COLOR,
   });
   drawWrappedCellLines(
@@ -349,7 +359,7 @@ function drawForm6Header(
     tableTopY,
     COL_W.baht + COL_W.satang,
     headerTopTierH,
-    { align: 'center', valign: 'middle', padX: 8, padY: 6, lineHeight: 62, color: BORDER_COLOR }
+    { align: 'center', valign: 'middle', padX: 8, padY: 6, lineHeight: 38, color: BORDER_COLOR }
   );
   drawWrappedCellLines(
     ctx,
@@ -358,7 +368,7 @@ function drawForm6Header(
     tableTopY + headerTopTierH,
     COL_W.baht,
     headerBottomTierH,
-    { align: 'center', valign: 'middle', padX: 8, padY: 6, lineHeight: 60, color: BORDER_COLOR }
+    { align: 'center', valign: 'middle', padX: 8, padY: 6, lineHeight: 36, color: BORDER_COLOR }
   );
   drawWrappedCellLines(
     ctx,
@@ -367,7 +377,7 @@ function drawForm6Header(
     tableTopY + headerTopTierH,
     COL_W.satang,
     headerBottomTierH,
-    { align: 'center', valign: 'middle', padX: 6, padY: 6, lineHeight: 60, color: BORDER_COLOR }
+    { align: 'center', valign: 'middle', padX: 6, padY: 6, lineHeight: 36, color: BORDER_COLOR }
   );
   drawWrappedCellLines(
     ctx,
@@ -376,7 +386,7 @@ function drawForm6Header(
     tableTopY,
     COL_W.location,
     headerTotalH,
-    { align: 'center', valign: 'middle', padX: 8, padY: 6, lineHeight: 62, color: BORDER_COLOR }
+    { align: 'center', valign: 'middle', padX: 8, padY: 6, lineHeight: 38, color: BORDER_COLOR }
   );
   drawWrappedCellLines(
     ctx,
@@ -385,7 +395,7 @@ function drawForm6Header(
     tableTopY,
     COL_W.inspectionDate,
     headerTotalH,
-    { align: 'center', valign: 'middle', padX: 8, padY: 6, lineHeight: 62, color: BORDER_COLOR }
+    { align: 'center', valign: 'middle', padX: 8, padY: 6, lineHeight: 38, color: BORDER_COLOR }
   );
   drawWrappedCellLines(
     ctx,
@@ -394,7 +404,7 @@ function drawForm6Header(
     tableTopY,
     COL_W.remarks,
     headerTotalH,
-    { align: 'center', valign: 'middle', padX: 8, padY: 6, lineHeight: 62, color: BORDER_COLOR }
+    { align: 'center', valign: 'middle', padX: 8, padY: 6, lineHeight: 38, color: BORDER_COLOR }
   );
 
   return {
@@ -445,7 +455,7 @@ function finalizeForm6PageGrid(
 
   // Footer page number
   ctx.fillStyle = '#334155';
-  ctx.font = `400 48px ${PRINT_FONT_FAMILY}`;
+  ctx.font = `400 28px ${PRINT_FONT_FAMILY}`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'top';
   ctx.fillText(
@@ -479,9 +489,9 @@ export async function renderForm6Pages(input: Form6RenderInput): Promise<string[
   };
 
   let page = startNewPage();
-  const lineHeight = 80;
+  const lineHeight = 46;
   const padX = 12;
-  const padY = 14;
+  const padY = 10;
 
   for (const entry of entries) {
     page.ctx.font = `400 ${FORM_BODY_FONT_PX}px ${PRINT_FONT_FAMILY}`;
@@ -516,7 +526,7 @@ export async function renderForm6Pages(input: Form6RenderInput): Promise<string[
       const money = splitBahtSatang(item.amount);
       const bahtText = toThaiDigits(money.baht, useThaiNumerals);
       const satangText = toThaiDigits(money.satang, useThaiNumerals);
-      const subRowH = Math.max(108, descLines.length * lineHeight + padY * 2);
+      const subRowH = Math.max(66, descLines.length * lineHeight + padY * 2);
       return { descLines, bahtText, satangText, subRowH };
     });
 
@@ -526,7 +536,7 @@ export async function renderForm6Pages(input: Form6RenderInput): Promise<string[
       locationLines.length * lineHeight + padY * 2,
       inspDateLines.length * lineHeight + padY * 2,
       remarksLines.length * lineHeight + padY * 2,
-      108
+      66
     );
     const entryTotalH = Math.max(itemsTotalH, sideColsMinH);
 

@@ -11,6 +11,7 @@ import type {
   PortalPersonnelDirectoryRow,
   RecordActivityInput,
   RecordActivityResult,
+  RepairLineItem,
   ResetTransactionalDataResult,
   UpdateActivityInput,
   VehicleActivityRow,
@@ -35,6 +36,32 @@ function defaultIconForCategory(category: AssetCategory): string {
   if (category === 'VESSEL') return 'fa-ship';
   if (category === 'OTHER') return 'fa-anchor';
   return 'fa-car-side';
+}
+
+function normalizeRepairItems(items?: RepairLineItem[] | null): RepairLineItem[] {
+  if (!Array.isArray(items)) return [];
+  return items
+    .map((item) => {
+      const description = String(item?.description ?? '').trim();
+      const rawAmount = Number(item?.amount ?? 0);
+      const amount = Number.isFinite(rawAmount) ? Math.round(rawAmount * 100) / 100 : 0;
+      return { description, amount };
+    })
+    .filter((item) => item.description.length > 0 || item.amount > 0);
+}
+
+function computeRepairCost(
+  items: RepairLineItem[],
+  explicitCost?: number | null
+): number | null {
+  if (explicitCost !== undefined && explicitCost !== null && Number.isFinite(Number(explicitCost))) {
+    return Math.round(Number(explicitCost) * 100) / 100;
+  }
+  if (items.length > 0) {
+    const sum = items.reduce((acc, it) => acc + (Number.isFinite(it.amount) ? it.amount : 0), 0);
+    return Math.round(sum * 100) / 100;
+  }
+  return null;
 }
 
 function getCurrentActor(): { userId: string | null; actorName: string } {
@@ -343,10 +370,12 @@ export const vehicleService = {
 
   async createVehicle(input: VehicleUpsertInput): Promise<{ id: string; vehicle_code: string }> {
     const { userId } = getCurrentActor();
+    const usageType = input.vehicle_usage_type === 'POSITION' ? 'POSITION' : 'CENTRAL';
     const { data, error } = await supabase
       .from('vehicles')
       .insert({
         ...input,
+        vehicle_usage_type: usageType,
         created_by: userId,
         updated_by: userId,
       })
@@ -356,6 +385,7 @@ export const vehicleService = {
     const created = data as { id: string; vehicle_code: string };
     await writeAuditLog('CREATE_VEHICLE', 'vehicles', created.id, {
       vehicle_code: created.vehicle_code,
+      vehicle_usage_type: usageType,
       license_plate: input.license_plate,
       vessel_name: input.vessel_name,
       asset_name: input.asset_name ?? null,
@@ -369,10 +399,12 @@ export const vehicleService = {
     input: VehicleUpsertInput
   ): Promise<{ id: string; vehicle_code: string }> {
     const { userId } = getCurrentActor();
+    const usageType = input.vehicle_usage_type === 'POSITION' ? 'POSITION' : 'CENTRAL';
     const { data, error } = await supabase
       .from('vehicles')
       .update({
         ...input,
+        vehicle_usage_type: usageType,
         updated_by: userId,
       })
       .eq('id', id)
@@ -382,6 +414,7 @@ export const vehicleService = {
     const updated = data as { id: string; vehicle_code: string };
     await writeAuditLog('UPDATE_VEHICLE', 'vehicles', updated.id, {
       vehicle_code: updated.vehicle_code,
+      vehicle_usage_type: usageType,
       license_plate: input.license_plate,
       vessel_name: input.vessel_name,
       asset_name: input.asset_name ?? null,
@@ -489,7 +522,24 @@ export const vehicleService = {
     return (data ?? []) as VehicleActivityRow[];
   },
 
+  async listMaintenanceActivities(vehicleId?: string): Promise<VehicleActivityRow[]> {
+    let query = supabase
+      .from('vehicle_activities')
+      .select('*')
+      .in('activity_type', ['MAINTENANCE_SEND', 'MAINTENANCE_COMPLETE'])
+      .order('start_date', { ascending: true })
+      .order('recorded_at', { ascending: true });
+    if (vehicleId) {
+      query = query.eq('vehicle_id', vehicleId);
+    }
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return (data ?? []) as VehicleActivityRow[];
+  },
+
   async recordActivity(input: RecordActivityInput): Promise<RecordActivityResult> {
+    const normalizedItems = normalizeRepairItems(input.repair_items);
+    const effectiveCost = computeRepairCost(normalizedItems, input.repair_cost);
     const { data, error } = await supabase.rpc('fn_record_vehicle_activity', {
       p_vehicle_ids: input.vehicle_ids,
       p_activity_type: input.activity_type,
@@ -501,6 +551,10 @@ export const vehicleService = {
       p_file_url: input.file_url || null,
       p_file_name: input.file_name || null,
       p_license_issue_date: input.license_issue_date || null,
+      p_odometer_km: input.odometer_km ?? null,
+      p_repair_items: normalizedItems,
+      p_repair_cost: effectiveCost,
+      p_remarks: input.remarks?.trim() || null,
     });
     if (error) throw new Error(error.message);
     return data as RecordActivityResult;
@@ -508,15 +562,37 @@ export const vehicleService = {
 
   async updateActivity(id: string, input: UpdateActivityInput): Promise<VehicleActivityRow> {
     const { userId, actorName } = getCurrentActor();
+    const hasRepairItems = input.repair_items !== undefined;
+    const normalizedItems = hasRepairItems ? normalizeRepairItems(input.repair_items) : undefined;
+    const effectiveCost =
+      input.repair_cost !== undefined || hasRepairItems
+        ? computeRepairCost(normalizedItems ?? [], input.repair_cost)
+        : undefined;
+
+    const updatePayload: Record<string, unknown> = {
+      document_no: input.document_no?.trim() || null,
+      location: input.location?.trim() || null,
+      details: input.details?.trim() || null,
+      updated_by_user_id: userId,
+      updated_by_name: actorName,
+    };
+
+    if (input.odometer_km !== undefined) {
+      updatePayload.odometer_km = input.odometer_km;
+    }
+    if (hasRepairItems) {
+      updatePayload.repair_items = normalizedItems;
+    }
+    if (effectiveCost !== undefined) {
+      updatePayload.repair_cost = effectiveCost;
+    }
+    if (input.remarks !== undefined) {
+      updatePayload.remarks = input.remarks?.trim() || null;
+    }
+
     const { data, error } = await supabase
       .from('vehicle_activities')
-      .update({
-        document_no: input.document_no?.trim() || null,
-        location: input.location?.trim() || null,
-        details: input.details?.trim() || null,
-        updated_by_user_id: userId,
-        updated_by_name: actorName,
-      })
+      .update(updatePayload)
       .eq('id', id)
       .select('*')
       .single();
@@ -524,6 +600,8 @@ export const vehicleService = {
     await writeAuditLog('UPDATE_ACTIVITY', 'vehicle_activities', id, {
       document_no: input.document_no,
       location: input.location,
+      ...(input.odometer_km !== undefined ? { odometer_km: input.odometer_km } : {}),
+      ...(effectiveCost !== undefined ? { repair_cost: effectiveCost } : {}),
     });
     return data as VehicleActivityRow;
   },

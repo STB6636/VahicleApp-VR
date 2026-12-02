@@ -13,6 +13,8 @@ import {
 import { StatusTagChips, type TagChipOption } from '@/components/common/StatusTagChips';
 import { VehicleFormModal } from '@/components/vehicles/VehicleFormModal';
 import { VehicleDetailModal } from '@/components/vehicles/VehicleDetailModal';
+import { VehicleDirectoryColGroup } from '@/components/vehicles/VehicleDirectoryColGroup';
+import { openVehiclesRegistryPrintTab } from '@/features/vehicle-print/vehiclePrintNavigation';
 import {
   ALL_VEHICLE_STATUS_ORDER,
   TERMINAL_STATUS_CODES,
@@ -37,6 +39,7 @@ import type {
   AssetCategory,
   VehicleEnrichedRow,
   VehicleStatusCode,
+  VehicleUsageType,
 } from '@/types/vehicle.types';
 
 type SortKey = 'status' | 'type' | 'expiry' | 'code';
@@ -289,6 +292,7 @@ export function VehiclesPage() {
   const [selectedStatusCodes, setSelectedStatusCodes] = useState<VehicleStatusCode[]>(() =>
     parseStatusParam(searchParams.get('status'))
   );
+  const [usageTypeFilter, setUsageTypeFilter] = useState<'ALL' | VehicleUsageType>('ALL');
   const [groupMode, setGroupMode] = useState<GroupMode>('status');
   const [sortBy, setSortBy] = useState<SortKey>('status');
   const [exporting, setExporting] = useState(false);
@@ -366,13 +370,18 @@ export function VehiclesPage() {
     [vehicles]
   );
 
-  // Step 1: Filter by Search + OrgHierarchyFilter
+  // Step 1: Filter by Search + OrgHierarchyFilter + VehicleUsageType
   const searchAndOrgFiltered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return vehicles.filter((v) => {
       if (orgFilter.officeId && v.office_id !== orgFilter.officeId) return false;
       if (orgFilter.departmentId && v.department_id !== orgFilter.departmentId) return false;
       if (orgFilter.divisionId && v.division_id !== orgFilter.divisionId) return false;
+      if (usageTypeFilter !== 'ALL') {
+        if (resolveVehicleAssetCategory(v) !== 'CAR') return false;
+        const vUsage: VehicleUsageType = v.vehicle_usage_type || 'CENTRAL';
+        if (vUsage !== usageTypeFilter) return false;
+      }
       if (!q) return true;
 
       const hay = [
@@ -397,7 +406,7 @@ export function VehiclesPage() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [vehicles, search, orgFilter]);
+  }, [vehicles, search, orgFilter, usageTypeFilter]);
 
   // Live counts for Type chips (conditioned on search + org + selected statuses)
   const statusScopedForTypeCounts = useMemo(() => {
@@ -627,12 +636,14 @@ export function VehiclesPage() {
     search.trim() ||
       selectedTypeCodes.length > 0 ||
       selectedStatusCodes.length > 0 ||
+      usageTypeFilter !== 'ALL' ||
       hasUnlockedOrgFilter
   );
 
   const handleClearAllFilters = () => {
     setSearch('');
     setSelectedTypeCodes([]);
+    setUsageTypeFilter('ALL');
     handleStatusChipsChange([]);
     if (adminScope?.scope_level_no === 2) {
       setOrgFilter({ officeId: adminScope.org_unit_id, departmentId: '', divisionId: '' });
@@ -655,6 +666,47 @@ export function VehiclesPage() {
   const handleOpenEdit = (v: VehicleEnrichedRow) => {
     setEditingVehicle(v);
     setFormOpen(true);
+  };
+
+  const handleOpenPrintPreview = () => {
+    if (filtered.length === 0) {
+      showToast('ไม่มีข้อมูลยานพาหนะสำหรับพิมพ์รายงาน', 'warning');
+      return;
+    }
+    const preparedByName = personnel?.full_name || user?.username || 'ผู้ใช้งาน';
+    const preparedByPosition = formatCaretakerPositionLevel(personnel);
+    const uniqueOrgs = Array.from(new Set(filtered.map((v) => resolveVehicleOrgLabel(v))));
+    const departmentLabel =
+      uniqueOrgs.length === 1 ? uniqueOrgs[0] : 'สรุปตามเงื่อนไขที่กรอง';
+
+    const filterParts: string[] = [];
+    if (usageTypeFilter === 'POSITION') filterParts.push('รถประจำตำแหน่ง (แบบ 1)');
+    if (usageTypeFilter === 'CENTRAL') filterParts.push('ส่วนกลาง/รถรับรอง (แบบ 2)');
+    if (selectedTypeCodes.length > 0) {
+      filterParts.push(`ประเภท ${selectedTypeCodes.length} รายการ`);
+    }
+    if (selectedStatusCodes.length > 0) {
+      filterParts.push(
+        `สถานะ: ${selectedStatusCodes.map((s) => VEHICLE_STATUS_MAP[s].labelTh).join(', ')}`
+      );
+    }
+    if (search.trim()) {
+      filterParts.push(`คำค้น "${search.trim()}"`);
+    }
+
+    const win = openVehiclesRegistryPrintTab({
+      vehicles: filtered,
+      reportHeaderOrg: settings.reportHeaderOrg,
+      reportHeaderSub: settings.reportHeaderSub,
+      departmentLabel,
+      filterSummary: filterParts.length > 0 ? filterParts.join(' · ') : undefined,
+      preparedByName,
+      preparedByPosition,
+      printedAtIso: getTodayIsoBangkok(),
+    });
+    if (!win) {
+      showToast('เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาตการเปิดแท็บใหม่เพื่อพิมพ์เอกสาร', 'warning');
+    }
   };
 
   const handleExportExcel = async () => {
@@ -820,6 +872,16 @@ export function VehiclesPage() {
 
             <button
               type="button"
+              disabled={filtered.length === 0}
+              onClick={handleOpenPrintPreview}
+              className="px-3.5 py-2 rounded-xl bg-white/95 hover:bg-amber-50 text-[#4C1D95] border border-amber-300/80 text-xs font-extrabold shadow-sm transition inline-flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <i className="fa-solid fa-print text-amber-600" />
+              <span>พิมพ์ / ส่งออก PDF</span>
+            </button>
+
+            <button
+              type="button"
               disabled={exporting || filtered.length === 0}
               onClick={() => void handleExportExcel()}
               className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-900 text-xs font-extrabold shadow-sm transition inline-flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
@@ -911,6 +973,44 @@ export function VehiclesPage() {
             onChange={setOrgFilter}
           />
 
+          {/* Compact Vehicle Usage Type Filter (แบบ 1 / แบบ 2) */}
+          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[#E4DCF5]/70 dark:border-[#3B2D66]/70">
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
+              <i className="fa-solid fa-car-rear mr-1 text-[#6D28D9] dark:text-violet-300" />
+              ประเภทการใช้รถ:
+            </span>
+            <div
+              className="inline-flex flex-wrap items-center rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-1 gap-1"
+              role="group"
+              aria-label="กรองตามประเภทการใช้รถ"
+            >
+              {(
+                [
+                  { id: 'ALL', label: 'ทั้งหมด' },
+                  { id: 'POSITION', label: 'รถประจำตำแหน่ง (แบบ 1)' },
+                  { id: 'CENTRAL', label: 'ส่วนกลาง/รถรับรอง (แบบ 2)' },
+                ] as const
+              ).map((opt) => {
+                const active = usageTypeFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setUsageTypeFilter(opt.id)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                      active
+                        ? 'bg-[#6D28D9] text-white shadow-xs'
+                        : 'text-slate-600 dark:text-violet-200 hover:bg-violet-100/70 dark:hover:bg-[#3B2D66]/60'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Row 1: Vehicle Types Multi-Select Chips */}
           <div className="space-y-1.5 pt-1 border-t border-[#E4DCF5]/70 dark:border-[#3B2D66]/70">
             <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
@@ -975,10 +1075,11 @@ export function VehiclesPage() {
               </div>
 
               <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
+                <table className="table-fixed w-full min-w-[860px] text-xs text-left">
+                  <VehicleDirectoryColGroup />
                   <thead>
                     <tr className="bg-[#F3EEFF] dark:bg-[#251C42] text-violet-950 dark:text-violet-200 border-b border-[#E4DCF5] dark:border-[#3B2D66]">
-                      <th className="p-3 w-11 text-center">#</th>
+                      <th className="p-3 text-center">#</th>
                       <th className="p-3">รหัส / รายการยานพาหนะและทรัพย์สิน</th>
                       <th className="p-3">ผู้ดูแล / ตำแหน่ง</th>
                       <th className="p-3">วันสิ้นอายุ</th>
@@ -1049,6 +1150,28 @@ export function VehiclesPage() {
                                     </div>
                                     <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                                       {groupMode === 'status' && renderCategoryBadge(v)}
+                                      {cat === 'CAR' && (
+                                        <span
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                            v.vehicle_usage_type === 'POSITION'
+                                              ? 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 border-indigo-500/25'
+                                              : 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-400/30'
+                                          }`}
+                                        >
+                                          <i
+                                            className={`fa-solid ${
+                                              v.vehicle_usage_type === 'POSITION'
+                                                ? 'fa-user-tie'
+                                                : 'fa-building'
+                                            } text-[9px]`}
+                                          />
+                                          <span>
+                                            {v.vehicle_usage_type === 'POSITION'
+                                              ? 'รถประจำตำแหน่ง'
+                                              : 'ส่วนกลาง/รถรับรอง'}
+                                          </span>
+                                        </span>
+                                      )}
                                       {isOther ? (
                                         v.license_no && (
                                           <span className="font-mono">

@@ -842,15 +842,15 @@ html.dark .btn-sort-arrow:hover:not(:disabled) {
 }
 
 /* ============================================================================
- * Dedicated KP.7 Print Page (/kp7/print/:personnelId) — Exact A4 Print Sheets
+ * Dedicated 300 DPI A4 Print Engine (Portrait & Landscape Full-Bleed Sheets)
  * ============================================================================ */
-.kp7-print-only {
+.kp7-print-only,
+.vehicle-print-only {
   display: none;
 }
 
 @media print {
   @page {
-    size: A4 portrait;
     margin: 0;
   }
 
@@ -863,15 +863,18 @@ html.dark .btn-sort-arrow:hover:not(:disabled) {
     print-color-adjust: exact !important;
   }
 
+  .no-print,
   .kp7-no-print {
     display: none !important;
   }
 
-  .kp7-print-only {
+  .kp7-print-only,
+  .vehicle-print-only {
     display: block !important;
   }
 
-  .kp7-print-sheet {
+  .kp7-print-sheet,
+  .vehicle-print-sheet-portrait {
     width: 210mm;
     height: 297mm;
     margin: 0;
@@ -881,12 +884,26 @@ html.dark .btn-sort-arrow:hover:not(:disabled) {
     break-after: page;
   }
 
-  .kp7-print-sheet:last-child {
+  .vehicle-print-sheet-landscape {
+    width: 297mm;
+    height: 210mm;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .kp7-print-sheet:last-child,
+  .vehicle-print-sheet-portrait:last-child,
+  .vehicle-print-sheet-landscape:last-child {
     page-break-after: auto;
     break-after: auto;
   }
 
-  .kp7-print-sheet img {
+  .kp7-print-sheet img,
+  .vehicle-print-sheet-portrait img,
+  .vehicle-print-sheet-landscape img {
     width: 100%;
     height: 100%;
     display: block;

@@ -17,6 +17,13 @@ import { confirmDialog } from '@/stores/useConfirmStore';
 import { NotificationBell } from '@/components/common/NotificationBell';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
 
+interface NavSubItemDef {
+  id: string;
+  to: string;
+  label: string;
+  icon: string;
+}
+
 interface NavItemDef {
   id: string;
   to: string;
@@ -26,6 +33,7 @@ interface NavItemDef {
   iconBg: string;
   group: string;
   show: boolean;
+  children?: NavSubItemDef[];
 }
 
 const ROUTE_META: Record<string, { title: string; subtitle: string; activeId: string }> = {
@@ -46,8 +54,18 @@ const ROUTE_META: Record<string, { title: string; subtitle: string; activeId: st
   },
   '/reports': {
     activeId: 'reports',
-    title: 'พิมพ์รายงานยานพาหนะ',
-    subtitle: 'รายงานรถและเรือราชการแบบจัดกลุ่มตามส่วนราชการ ประเภท และสถานะ',
+    title: 'รายงานยานพาหนะ',
+    subtitle: 'แบบฟอร์มรายงานทะเบียนรถราชการ (แบบ 1 และ 2) และประวัติการซ่อมบำรุง (แบบ 6)',
+  },
+  '/reports/form-1-2': {
+    activeId: 'reports',
+    title: 'รายงานแบบ 1 และ 2',
+    subtitle: 'ทะเบียนรถประเภทรถประจำตำแหน่ง (แบบ ๑) และประเภทส่วนกลาง/รถรับรอง (แบบ ๒)',
+  },
+  '/reports/form-6': {
+    activeId: 'reports',
+    title: 'รายงานแบบ 6',
+    subtitle: 'รายละเอียดการซ่อมบำรุงยานพาหนะราชการรายคัน (แบบ ๖)',
   },
   '/settings': {
     activeId: 'settings',
@@ -68,9 +86,19 @@ export function VehicleShell() {
   const { settings, isSuccess: settingsLoaded } = useAppSettings(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [reportsMenuOpen, setReportsMenuOpen] = useState(true);
 
   const isSuper = isVehicleSuperAdmin(user, appPermission);
-  const meta = ROUTE_META[location.pathname] ?? ROUTE_META['/dashboard'];
+  const isReportsRoute = location.pathname.startsWith('/reports');
+  const meta =
+    ROUTE_META[location.pathname] ??
+    (isReportsRoute ? ROUTE_META['/reports'] : ROUTE_META['/dashboard']);
+
+  useEffect(() => {
+    if (isReportsRoute) {
+      setReportsMenuOpen(true);
+    }
+  }, [isReportsRoute]);
 
   useEffect(() => {
     document.title = `${meta.title} — ${settings.appDisplayName}`;
@@ -118,12 +146,26 @@ export function VehicleShell() {
         {
           id: 'reports',
           group: 'รายงานและตั้งค่า',
-          to: '/reports',
-          label: 'พิมพ์รายงาน',
+          to: '/reports/form-1-2',
+          label: 'รายงาน',
           shortLabel: 'รายงาน',
-          icon: 'fa-file-pdf',
+          icon: 'fa-file-lines',
           iconBg: 'bg-sky-500/15 text-sky-400',
           show: true,
+          children: [
+            {
+              id: 'reports-form-1-2',
+              to: '/reports/form-1-2',
+              label: 'แบบ 1 และ 2',
+              icon: 'fa-table-list',
+            },
+            {
+              id: 'reports-form-6',
+              to: '/reports/form-6',
+              label: 'แบบ 6',
+              icon: 'fa-screwdriver-wrench',
+            },
+          ],
         },
         {
           id: 'settings',
@@ -241,33 +283,90 @@ export function VehicleShell() {
             <p className="px-3 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-violet-200/70">
               {grp.group}
             </p>
-            {grp.items.map((item) => (
-              <NavLink
-                key={item.id}
-                to={item.to}
-                onClick={() => setMobileMenuOpen(false)}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-semibold transition ${
-                    isActive || meta.activeId === item.id
-                      ? 'bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#A78BFA] text-white shadow-md shadow-violet-950/60'
-                      : 'text-violet-100/85 hover:bg-white/10 hover:text-white'
-                  }`
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    <span
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs shrink-0 ${
-                        isActive || meta.activeId === item.id ? 'bg-white/20 text-white' : item.iconBg
+            {grp.items.map((item) => {
+              if (item.children && item.children.length > 0) {
+                const parentActive =
+                  meta.activeId === item.id || (item.id === 'reports' && isReportsRoute);
+                return (
+                  <div key={item.id} className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => setReportsMenuOpen((prev) => !prev)}
+                      aria-expanded={reportsMenuOpen}
+                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-semibold transition ${
+                        parentActive
+                          ? 'bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#A78BFA] text-white shadow-md shadow-violet-950/60'
+                          : 'text-violet-100/85 hover:bg-white/10 hover:text-white'
                       }`}
                     >
-                      <i className={`fa-solid ${item.icon}`} />
-                    </span>
-                    <span className="flex-1 truncate">{item.label}</span>
-                  </>
-                )}
-              </NavLink>
-            ))}
+                      <span
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs shrink-0 ${
+                          parentActive ? 'bg-white/20 text-white' : item.iconBg
+                        }`}
+                      >
+                        <i className={`fa-solid ${item.icon}`} />
+                      </span>
+                      <span className="flex-1 text-left truncate">{item.label}</span>
+                      <i
+                        className={`fa-solid ${
+                          reportsMenuOpen ? 'fa-chevron-down' : 'fa-chevron-right'
+                        } text-[10px] opacity-80 shrink-0`}
+                      />
+                    </button>
+
+                    {reportsMenuOpen && (
+                      <div className="pl-5 space-y-1">
+                        {item.children.map((sub) => (
+                          <NavLink
+                            key={sub.id}
+                            to={sub.to}
+                            onClick={() => setMobileMenuOpen(false)}
+                            className={({ isActive }) =>
+                              `flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition border ${
+                                isActive
+                                  ? 'bg-white/20 text-white border-violet-300/40 shadow-xs'
+                                  : 'border-transparent text-violet-100/80 hover:bg-white/10 hover:text-white'
+                              }`
+                            }
+                          >
+                            <i className={`fa-solid ${sub.icon} text-[11px] w-4 text-center opacity-90`} />
+                            <span className="truncate">{sub.label}</span>
+                          </NavLink>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              return (
+                <NavLink
+                  key={item.id}
+                  to={item.to}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-semibold transition ${
+                      isActive || meta.activeId === item.id
+                        ? 'bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#A78BFA] text-white shadow-md shadow-violet-950/60'
+                        : 'text-violet-100/85 hover:bg-white/10 hover:text-white'
+                    }`
+                  }
+                >
+                  {({ isActive }) => (
+                    <>
+                      <span
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs shrink-0 ${
+                          isActive || meta.activeId === item.id ? 'bg-white/20 text-white' : item.iconBg
+                        }`}
+                      >
+                        <i className={`fa-solid ${item.icon}`} />
+                      </span>
+                      <span className="flex-1 truncate">{item.label}</span>
+                    </>
+                  )}
+                </NavLink>
+              );
+            })}
           </div>
         ))}
       </nav>
@@ -393,11 +492,14 @@ export function VehicleShell() {
           <NavLink
             key={item.id}
             to={item.to}
-            className={({ isActive }) =>
-              `flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-bold transition ${
-                isActive ? 'text-[#6D28D9] dark:text-violet-300' : 'text-slate-500 dark:text-slate-400'
-              }`
-            }
+            className={({ isActive }) => {
+              const highlighted = isActive || (item.id === 'reports' && isReportsRoute);
+              return `flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-bold transition ${
+                highlighted
+                  ? 'text-[#6D28D9] dark:text-violet-300'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`;
+            }}
           >
             <i className={`fa-solid ${item.icon} text-sm`} />
             <span>{item.shortLabel}</span>

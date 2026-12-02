@@ -18,6 +18,8 @@ export const QUERY_KEYS = {
   activitiesAll: ['vehicleapp', 'activities'] as const,
   activities: (vehicleId?: string, limit?: number) =>
     ['vehicleapp', 'activities', vehicleId ?? 'all', limit ?? 'default'] as const,
+  maintenanceActivities: (vehicleId?: string) =>
+    ['vehicleapp', 'activities', 'maintenance', vehicleId ?? 'all'] as const,
   settings: ['vehicleapp', 'settings'] as const,
   schemaHealth: ['vehicleapp', 'schema_health'] as const,
   cronStatus: ['vehicleapp', 'cron_status'] as const,

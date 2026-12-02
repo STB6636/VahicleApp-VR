@@ -28,18 +28,12 @@
 
 @import "./bma-theme.css";
 
-/* Official A4 Print Stylesheet for ReportsPage */
+/* Print utilities — page size & margin are controlled per-sheet by VehiclePrintShell */
 @media print {
-  @page {
-    size: A4 portrait;
-    margin: 14mm 12mm;
-  }
-
   html,
   body {
     background: #ffffff !important;
     color: #0f172a !important;
-    font-size: 11pt;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }

@@ -11,6 +11,7 @@ import {
   formatCaretakerPositionLevel,
   formatCaretakerFullLabel,
 } from '@/lib/caretakerFormatter';
+import { QUERY_KEYS } from '@/lib/queryClient';
 import { parseAppSettings } from '@/hooks/useAppSettings';
 import { isValidGasExecUrl } from '@/services/driveBridgeService';
 import { filterCaretakerCandidates } from '@/components/common/SmartCaretakerCombobox';
@@ -19,6 +20,9 @@ import { PortalOnlyGuard } from '@/components/auth/PortalOnlyGuard';
 import { SsoCallbackPage } from '@/pages/SsoCallbackPage';
 import { PortalAccessBlockedPage } from '@/pages/PortalAccessBlockedPage';
 import { SettingsPage } from '@/pages/SettingsPage';
+import { ActivityEditModal } from '@/components/activities/ActivityEditModal';
+import { ActivityRecordModal } from '@/components/activities/ActivityRecordModal';
+import { VehicleFormModal } from '@/components/vehicles/VehicleFormModal';
 import {
   useAuthStore,
   getVehicleRoleLabel,
@@ -27,7 +31,12 @@ import {
 import * as ssoAuthService from '@/services/ssoAuthService';
 import { vehicleService } from '@/services/vehicleService';
 import { portalDirectoryService } from '@/services/portalDirectoryService';
-import type { PortalPersonnelDirectoryRow, VehicleEnrichedRow } from '@/types/vehicle.types';
+import type {
+  PortalPersonnelDirectoryRow,
+  VehicleActivityRow,
+  VehicleEnrichedRow,
+  VehicleTypeRow,
+} from '@/types/vehicle.types';
 
 async function flushPromises(): Promise<void> {
   await act(async () => {
@@ -66,6 +75,61 @@ describe('v2.0 Improvements — Formatter, Zero-Hardcode, GAS URL, Notifications
         position_level_name: 'ชำนาญงาน',
       })
     ).toBe('นายสมชาย ใจดี, เจ้าพนักงานเทศกิจ ชำนาญงาน');
+  });
+
+  it('preserves space in position level for พนักงานเทศกิจ ส 2 and พนักงานขับรถยนต์ ส 2', () => {
+    expect(
+      formatCaretakerPositionLevel({
+        position_name: 'พนักงานเทศกิจ',
+        position_level_name: 'ส 2',
+      })
+    ).toBe('พนักงานเทศกิจ ส 2');
+
+    expect(
+      formatCaretakerPositionLevel({
+        position_display: 'พนักงานเทศกิจ ส 2',
+        position_name: 'พนักงานเทศกิจ',
+        position_level_name: 'ส 2',
+      })
+    ).toBe('พนักงานเทศกิจ ส 2');
+
+    expect(
+      formatCaretakerPositionLevel({
+        position_name: 'พนักงานขับรถยนต์',
+        position_level_name: 'ส 2',
+      })
+    ).toBe('พนักงานขับรถยนต์ ส 2');
+
+    expect(
+      formatCaretakerFullLabel({
+        full_name: 'นายสมศักดิ์ เทศกิจ',
+        position_name: 'พนักงานเทศกิจ',
+        position_level_name: 'ส 2',
+      })
+    ).toBe('นายสมศักดิ์ เทศกิจ, พนักงานเทศกิจ ส 2');
+
+    expect(
+      formatCaretakerFullLabel({
+        full_name: 'นายมานะ ขับรถ',
+        position_name: 'พนักงานขับรถยนต์',
+        position_level_name: 'ส 2',
+      })
+    ).toBe('นายมานะ ขับรถ, พนักงานขับรถยนต์ ส 2');
+  });
+
+  it('provides maintenanceActivities query key scoped under activitiesAll prefix', () => {
+    expect(QUERY_KEYS.maintenanceActivities()).toEqual([
+      'vehicleapp',
+      'activities',
+      'maintenance',
+      'all',
+    ]);
+    expect(QUERY_KEYS.maintenanceActivities('veh-1')).toEqual([
+      'vehicleapp',
+      'activities',
+      'maintenance',
+      'veh-1',
+    ]);
   });
 
   it('excludes inactive personnel (allows_account_provision=false) and filters by Lv3 department', () => {
@@ -337,6 +401,275 @@ describe('v2.0 UI Flows — USER Role Block (Req 4.1) & 5-Tab SettingsPage', () 
     expect(container.textContent).toContain('เรือ');
     expect(container.textContent).toContain('เพิ่มหลายรายการ');
     expect(container.querySelector('button[aria-label="เลื่อน เรือ ขึ้น"]')).toBeTruthy();
+
+    cleanup();
+  });
+
+  it('renders maintenance repair items repeater and live total in ActivityEditModal', async () => {
+    const maintActivity: VehicleActivityRow = {
+      id: 'act-m1',
+      activity_code: 'ACT0001',
+      vehicle_id: 'v-1',
+      activity_type: 'MAINTENANCE_SEND',
+      activity_label_th: 'รายงานการซ่อมบำรุง (ส่งซ่อม)',
+      document_no: 'บซ.01/2569',
+      start_date: '2026-11-01',
+      expiry_date: null,
+      location: 'กองโรงงานช่างกล',
+      details: 'ตรวจเช็คระยะ',
+      file_url: null,
+      file_name: null,
+      odometer_km: 85000,
+      repair_items: [
+        { description: 'เปลี่ยนน้ำมันเครื่อง', amount: 1500.5 },
+        { description: 'เปลี่ยนผ้าเบรก', amount: 2499.5 },
+      ],
+      repair_cost: 4000,
+      remarks: 'ซ่อมตามรอบ',
+      previous_status: 'NORMAL',
+      new_status: 'MAINTENANCE',
+      recorded_by_user_id: 'u-1',
+      recorded_by_name: 'Admin',
+      updated_by_user_id: null,
+      updated_by_name: null,
+      recorded_at: '2026-11-01T08:00:00Z',
+      updated_at: '2026-11-01T08:00:00Z',
+    };
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <ActivityEditModal activity={maintActivity} onClose={() => {}} />
+        </QueryClientProvider>
+      );
+    });
+    await flushPromises();
+
+    // ResponsiveModal renders via portal into document.body
+    expect(document.body.textContent).toContain('เลขระยะทางเมื่อเข้าซ่อม (กม.)');
+    expect(document.body.textContent).toContain('สถานที่ซ่อม');
+    expect(document.body.textContent).toContain('รวมเป็นเงิน 4,000.00 บาท');
+
+    // Removing all rows and saving clears repair_items to [] and repair_cost to null
+    const updateSpy = vi.spyOn(vehicleService, 'updateActivity').mockResolvedValue(maintActivity);
+    const delBtn1 = document.body.querySelector('button[aria-label="ลบรายการซ่อมแถวที่ 1"]') as HTMLButtonElement;
+    await act(async () => {
+      delBtn1.click();
+    });
+    const delBtnRemaining = document.body.querySelector('button[aria-label="ลบรายการซ่อมแถวที่ 1"]') as HTMLButtonElement;
+    await act(async () => {
+      delBtnRemaining.click();
+    });
+    expect(document.body.textContent).toContain('รวมเป็นเงิน 0.00 บาท');
+
+    const form = document.getElementById('activity-edit-form') as HTMLFormElement;
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await flushPromises();
+    expect(updateSpy).toHaveBeenCalledWith(
+      'act-m1',
+      expect.objectContaining({
+        odometer_km: 85000,
+        repair_items: [],
+        repair_cost: null,
+        remarks: 'ซ่อมตามรอบ',
+      })
+    );
+
+    cleanup();
+  });
+
+  it('rejects blank repair description with 0 amount in ActivityRecordModal and shows แบบ 6 label for MAINTENANCE_COMPLETE', async () => {
+    vi.spyOn(vehicleService, 'listSettings').mockResolvedValue([]);
+    const recordSpy = vi.spyOn(vehicleService, 'recordActivity').mockResolvedValue({
+      success: true,
+      updated_count: 1,
+      message: 'ok',
+    });
+
+    const carVehicle = {
+      id: 'veh-car-1',
+      vehicle_code: 'VH0001',
+      vehicle_type_id: 'vt-car',
+      vehicle_type_code: 'CAR',
+      vehicle_type_name: 'รถยนต์',
+      is_vessel: false,
+      asset_category: 'CAR',
+      vehicle_type_icon: 'fa-car-side',
+      vehicle_usage_type: 'CENTRAL',
+      license_plate: 'กท 1111',
+      province: 'กรุงเทพมหานคร',
+      vehicle_label: 'กท 1111 กรุงเทพมหานคร',
+      current_expiry_date: '2027-09-30',
+      status_code: 'NORMAL',
+      computed_status_code: 'NORMAL',
+      is_under_maintenance: false,
+    } as VehicleEnrichedRow;
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <ActivityRecordModal
+            open={true}
+            onClose={() => {}}
+            vehicles={[carVehicle]}
+            vehicleTypes={[]}
+          />
+        </QueryClientProvider>
+      );
+    });
+    await flushPromises();
+
+    // Switch to MAINTENANCE_SEND
+    const selects = document.body.querySelectorAll('select');
+    const activitySelect = selects[0] as HTMLSelectElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(activitySelect, 'MAINTENANCE_SEND');
+      activitySelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await flushPromises();
+
+    // Select vehicle
+    const vehicleSelect = document.body.querySelectorAll('select')[1] as HTMLSelectElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(vehicleSelect, 'veh-car-1');
+      vehicleSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    // Enter amount="0" with empty description -> must be rejected, NOT submitted as repair_cost=0
+    const amtInput = document.body.querySelector('input[aria-label="ราคาแถวที่ 1 (บาท)"]') as HTMLInputElement;
+    const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      inputSetter.call(amtInput, '0');
+      amtInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const form = document.getElementById('activity-record-form') as HTMLFormElement;
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await flushPromises();
+
+    expect(recordSpy).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain('กรุณาระบุรายละเอียดรายการซ่อม');
+
+    // Fill valid description + amount -> submits cleanly
+    const descInput = document.body.querySelector('input[aria-label="รายการซ่อมแถวที่ 1"]') as HTMLInputElement;
+    await act(async () => {
+      inputSetter.call(descInput, 'เปลี่ยนน้ำมันเครื่อง');
+      descInput.dispatchEvent(new Event('input', { bubbles: true }));
+      inputSetter.call(amtInput, '1250.50');
+      amtInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(document.body.textContent).toContain('รวมเป็นเงิน 1,250.50 บาท');
+
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    await flushPromises();
+
+    expect(recordSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activity_type: 'MAINTENANCE_SEND',
+        repair_items: [{ description: 'เปลี่ยนน้ำมันเครื่อง', amount: 1250.5 }],
+        repair_cost: 1250.5,
+      })
+    );
+
+    // Switch to MAINTENANCE_COMPLETE -> shows วันตรวจรับในแบบ 6 label
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(activitySelect, 'MAINTENANCE_COMPLETE');
+      activitySelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(document.body.textContent).toContain('วันที่ดำเนินการ (วันตรวจรับในแบบ 6)');
+
+    cleanup();
+  });
+
+  it('shows vehicle_usage_type radio selector for CAR in VehicleFormModal and hides it for VESSEL', async () => {
+    useAuthStore.getState().setSession({
+      user: { id: 'u-sa', username: 'sa', role: 'SUPERADMIN' },
+      personnel: { id: 'p-sa', full_name: 'Super Admin' },
+      appPermission: { role_code: 'SUPERADMIN', role_name_th: 'ผู้ดูแลระบบสูงสุด', hierarchy_level: 100 },
+    });
+    vi.spyOn(vehicleService, 'listSettings').mockResolvedValue([]);
+    vi.spyOn(portalDirectoryService, 'listOrgUnits').mockResolvedValue([]);
+    const createSpy = vi.spyOn(vehicleService, 'createVehicle').mockResolvedValue({
+      id: 'new-v1',
+      vehicle_code: 'VH0099',
+    });
+
+    const vehicleTypes: VehicleTypeRow[] = [
+      {
+        id: 'vt-car',
+        code: 'CAR',
+        name_th: 'รถยนต์',
+        is_vessel: false,
+        asset_category: 'CAR',
+        default_caretaker_position: 'พนักงานขับรถยนต์',
+        icon_name: 'fa-car-side',
+        sort_order: 1,
+        is_active: true,
+        is_default: true,
+      },
+      {
+        id: 'vt-vessel',
+        code: 'VESSEL',
+        name_th: 'เรือ',
+        is_vessel: true,
+        asset_category: 'VESSEL',
+        default_caretaker_position: 'นายท้ายเรือ',
+        icon_name: 'fa-ship',
+        sort_order: 2,
+        is_active: true,
+        is_default: false,
+      },
+    ];
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <VehicleFormModal
+            open={true}
+            onClose={() => {}}
+            editingVehicle={null}
+            vehicleTypes={vehicleTypes}
+            existingProvinces={['กรุงเทพมหานคร']}
+          />
+        </QueryClientProvider>
+      );
+    });
+    await flushPromises();
+
+    // Visible for CAR with CENTRAL selected by default
+    const posRadio = document.body.querySelector('input[type="radio"][value="POSITION"]') as HTMLInputElement;
+    const cenRadio = document.body.querySelector('input[type="radio"][value="CENTRAL"]') as HTMLInputElement;
+    expect(posRadio).toBeTruthy();
+    expect(cenRadio).toBeTruthy();
+    expect(cenRadio.checked).toBe(true);
+
+    // Select POSITION (แบบ 1)
+    await act(async () => {
+      posRadio.click();
+    });
+    expect(posRadio.checked).toBe(true);
+
+    // Switch type to VESSEL -> usage type radio group is hidden
+    const typeSelect = document.body.querySelector('select') as HTMLSelectElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!;
+      setter.call(typeSelect, 'vt-vessel');
+      typeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(document.body.querySelector('input[type="radio"][value="POSITION"]')).toBeNull();
+    expect(createSpy).not.toHaveBeenCalled();
 
     cleanup();
   });

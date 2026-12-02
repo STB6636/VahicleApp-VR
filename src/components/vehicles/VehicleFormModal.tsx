@@ -115,6 +115,7 @@ function toBaseOperationalStatus(code: VehicleStatusCode): BaseOperationalStatus
 
 const vehicleFormSchema = z.object({
   vehicle_type_id: z.string().min(1, 'กรุณาเลือกประเภทยานพาหนะ'),
+  vehicle_usage_type: z.enum(['POSITION', 'CENTRAL']).optional(),
   license_plate: z.string().optional(),
   province: z.string().optional(),
   vessel_name: z.string().optional(),
@@ -213,6 +214,7 @@ export function VehicleFormModal({
     resolver: zodResolver(vehicleFormSchema),
     defaultValues: {
       vehicle_type_id: defaultTypeId,
+      vehicle_usage_type: 'CENTRAL',
       status_code: 'NORMAL',
       current_expiry_date: '',
     },
@@ -298,6 +300,8 @@ export function VehicleFormModal({
       const freshStatus = editingVehicle.computed_status_code || editingVehicle.status_code;
       reset({
         vehicle_type_id: editingVehicle.vehicle_type_id,
+        vehicle_usage_type:
+          editingVehicle.vehicle_usage_type === 'POSITION' ? 'POSITION' : 'CENTRAL',
         license_plate: editingVehicle.license_plate || '',
         province: editingVehicle.province ?? '',
         vessel_name: editingVehicle.vessel_name || '',
@@ -343,6 +347,7 @@ export function VehicleFormModal({
 
       reset({
         vehicle_type_id: defaultTypeId,
+        vehicle_usage_type: 'CENTRAL',
         license_plate: '',
         province: settings.defaultProvince,
         vessel_name: '',
@@ -596,6 +601,9 @@ export function VehicleFormModal({
       const isCar = !isVessel && !isOther;
       const basePayload = {
         vehicle_type_id: values.vehicle_type_id,
+        vehicle_usage_type: (isCar && values.vehicle_usage_type === 'POSITION'
+          ? 'POSITION'
+          : 'CENTRAL') as 'POSITION' | 'CENTRAL',
         license_plate: isCar ? values.license_plate?.trim() || null : null,
         province: isCar ? values.province?.trim() || null : null,
         vessel_name: isVessel ? values.vessel_name?.trim() || null : null,
@@ -1291,6 +1299,60 @@ export function VehicleFormModal({
               <i className="fa-solid fa-car-side" />
               ข้อมูลทะเบียนและรายละเอียดทางเทคนิค (รถราชการ)
             </p>
+
+            <div>
+              <label className="bma-label">ประเภทการใช้รถ (สำหรับแบบ 1 และ แบบ 2)</label>
+              <Controller
+                name="vehicle_usage_type"
+                control={control}
+                render={({ field }) => {
+                  const currentVal = field.value === 'POSITION' ? 'POSITION' : 'CENTRAL';
+                  return (
+                    <div
+                      role="radiogroup"
+                      aria-label="ประเภทการใช้รถ (สำหรับแบบ 1 และ แบบ 2)"
+                      className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                    >
+                      <label
+                        className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 cursor-pointer transition text-xs ${
+                          currentVal === 'POSITION'
+                            ? 'border-[#6D28D9] bg-[#F3EEFF] dark:bg-violet-950/50 text-[#5B21B6] dark:text-violet-200 font-bold shadow-sm'
+                            : 'border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430] text-slate-700 dark:text-slate-300 hover:border-violet-300'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="vehicle_usage_type"
+                          value="POSITION"
+                          checked={currentVal === 'POSITION'}
+                          onChange={() => field.onChange('POSITION')}
+                          className="text-[#6D28D9] focus:ring-violet-500"
+                        />
+                        <span>รถประจำตำแหน่ง (แบบ 1)</span>
+                      </label>
+                      <label
+                        className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 cursor-pointer transition text-xs ${
+                          currentVal === 'CENTRAL'
+                            ? 'border-[#6D28D9] bg-[#F3EEFF] dark:bg-violet-950/50 text-[#5B21B6] dark:text-violet-200 font-bold shadow-sm'
+                            : 'border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430] text-slate-700 dark:text-slate-300 hover:border-violet-300'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="vehicle_usage_type"
+                          value="CENTRAL"
+                          checked={currentVal === 'CENTRAL'}
+                          onChange={() => field.onChange('CENTRAL')}
+                          className="text-[#6D28D9] focus:ring-violet-500"
+                        />
+                        <span>ส่วนกลาง/รถรับรอง (แบบ 2)</span>
+                      </label>
+                    </div>
+                  );
+                }}
+              />
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
               <div>
                 <label className="bma-label">หมายเลขทะเบียนรถ *</label>

@@ -18,6 +18,13 @@ export type ActivityTypeCode =
 
 export type AssetCategory = 'CAR' | 'VESSEL' | 'OTHER';
 
+export type VehicleUsageType = 'POSITION' | 'CENTRAL';
+
+export interface RepairLineItem {
+  description: string;
+  amount: number;
+}
+
 export interface MooringPoleLinkedVessel {
   id?: string;
   vessel_vehicle_id?: string | null;
@@ -103,6 +110,7 @@ export interface VehicleEnrichedRow {
   is_vessel: boolean;
   asset_category?: AssetCategory;
   vehicle_type_icon: string;
+  vehicle_usage_type?: VehicleUsageType;
   license_plate: string | null;
   province: string | null;
   vessel_name: string | null;
@@ -146,6 +154,7 @@ export interface VehicleEnrichedRow {
 
 export interface VehicleUpsertInput {
   vehicle_type_id: string;
+  vehicle_usage_type?: VehicleUsageType;
   license_plate: string | null;
   province: string | null;
   vessel_name: string | null;
@@ -186,6 +195,10 @@ export interface VehicleActivityRow {
   details: string | null;
   file_url: string | null;
   file_name: string | null;
+  odometer_km?: number | null;
+  repair_items?: RepairLineItem[] | null;
+  repair_cost?: number | null;
+  remarks?: string | null;
   previous_status: VehicleStatusCode | null;
   new_status: VehicleStatusCode | null;
   recorded_by_user_id: string | null;
@@ -207,6 +220,10 @@ export interface RecordActivityInput {
   file_url?: string | null;
   file_name?: string | null;
   license_issue_date?: string | null;
+  odometer_km?: number | null;
+  repair_items?: RepairLineItem[] | null;
+  repair_cost?: number | null;
+  remarks?: string | null;
 }
 
 export interface RecordActivityResult {
@@ -219,6 +236,10 @@ export interface UpdateActivityInput {
   document_no: string | null;
   location: string | null;
   details: string | null;
+  odometer_km?: number | null;
+  repair_items?: RepairLineItem[] | null;
+  repair_cost?: number | null;
+  remarks?: string | null;
 }
 
 export interface AppSettingRow {

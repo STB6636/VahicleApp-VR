@@ -259,8 +259,9 @@ export function ActivityRecordModal({
     applyOtherSelectionDefaults(prunedIds, nextType);
   };
 
-  const isMaintenanceActivity =
-    activityType === 'MAINTENANCE_SEND' || activityType === 'MAINTENANCE_COMPLETE';
+  const isMaintenanceSend = activityType === 'MAINTENANCE_SEND';
+  const isMaintenanceComplete = activityType === 'MAINTENANCE_COMPLETE';
+  const isMaintenanceActivity = isMaintenanceSend || isMaintenanceComplete;
 
   const repairItemsTotal = useMemo(() => {
     return repairItems.reduce((sum, item) => {
@@ -306,7 +307,7 @@ export function ActivityRecordModal({
     let cleanedRepairItems: RepairLineItem[] = [];
     let computedRepairCost: number | null = null;
 
-    if (isMaintenanceActivity) {
+    if (isMaintenanceSend) {
       if (odometerKm.trim()) {
         const n = Number(odometerKm.trim());
         if (!Number.isInteger(n) || n < 0) {
@@ -396,15 +397,15 @@ export function ActivityRecordModal({
         document_no: documentNo.trim() || null,
         start_date: startDate || null,
         expiry_date: activityType === 'TAX_RENEWAL' ? expiryDate || null : null,
-        location: isMaintenanceActivity ? location.trim() || null : null,
+        location: isMaintenanceSend ? location.trim() || null : null,
         details: details.trim() || null,
         file_url: fileUrl,
         file_name: fileName,
         license_issue_date:
           activityType === 'TAX_RENEWAL' && hasOtherSelected ? startDate || null : null,
-        odometer_km: isMaintenanceActivity ? parsedOdometer : null,
-        repair_items: isMaintenanceActivity ? cleanedRepairItems : [],
-        repair_cost: isMaintenanceActivity ? computedRepairCost : null,
+        odometer_km: isMaintenanceSend ? parsedOdometer : null,
+        repair_items: isMaintenanceSend ? cleanedRepairItems : [],
+        repair_cost: isMaintenanceSend ? computedRepairCost : null,
         remarks: isMaintenanceActivity ? remarks.trim() || null : null,
       });
 
@@ -639,7 +640,7 @@ export function ActivityRecordModal({
                   ? hasOtherSelected
                     ? 'วันที่อนุญาตใหม่ (พ.ศ.) · คำนวณ +1 ปีอัตโนมัติ'
                     : 'วันที่อนุญาต / วันที่ต่ออายุ (พ.ศ.)'
-                  : activityType === 'MAINTENANCE_COMPLETE'
+                  : isMaintenanceComplete
                     ? 'วันที่ดำเนินการ (วันตรวจรับในแบบ 6)'
                     : activityType === 'DISPOSE'
                       ? 'วันที่จำหน่าย (พ.ศ.)'
@@ -670,7 +671,7 @@ export function ActivityRecordModal({
               </div>
             )}
 
-            {isMaintenanceActivity && (
+            {isMaintenanceSend && (
               <>
                 <div>
                   <label className="bma-label">เลขระยะทางเมื่อเข้าซ่อม (กม.)</label>
@@ -700,9 +701,7 @@ export function ActivityRecordModal({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-[#6D28D9] dark:text-violet-300 flex items-center gap-2">
                       <i className="fa-solid fa-wrench" />
-                      {activityType === 'MAINTENANCE_COMPLETE'
-                        ? 'รายการซ่อม + ราคา (ทางเลือก กรณีสรุปค่าใช้จ่ายจริง)'
-                        : 'รายการซ่อม + ราคา (สามารถกดเพิ่มได้หลายรายการ)'}
+                      รายการซ่อม + ราคา (สามารถกดเพิ่มได้หลายรายการ)
                     </span>
                     <button
                       type="button"
@@ -781,18 +780,20 @@ export function ActivityRecordModal({
                     </span>
                   </div>
                 </div>
-
-                <div className="sm:col-span-2">
-                  <label className="bma-label">หมายเหตุ (สำหรับแบบ 6 - ทางเลือก)</label>
-                  <input
-                    type="text"
-                    value={remarks}
-                    onChange={(e) => setRemarks(e.target.value)}
-                    placeholder="เช่น ซ่อมตามรอบระยะทาง / เปลี่ยนอะไหล่แท้..."
-                    className="bma-input"
-                  />
-                </div>
               </>
+            )}
+
+            {isMaintenanceActivity && (
+              <div className="sm:col-span-2">
+                <label className="bma-label">หมายเหตุ (สำหรับแบบ 6 - ทางเลือก)</label>
+                <input
+                  type="text"
+                  value={remarks}
+                  onChange={(e) => setRemarks(e.target.value)}
+                  placeholder="เช่น ซ่อมตามรอบระยะทาง / เปลี่ยนอะไหล่แท้..."
+                  className="bma-input"
+                />
+              </div>
             )}
           </div>
 

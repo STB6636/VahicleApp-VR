@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  type ParsedThaiDate,
   THAI_MONTHS_LONG,
   THAI_WEEKDAYS_SHORT,
   formatThaiDate,
@@ -44,6 +45,8 @@ export function focusInvalidThaiDateInput(
   return invalidInput;
 }
 
+type CalendarViewMode = 'year' | 'month' | 'day';
+
 const POPOVER_WIDTH = 296;
 const POPOVER_HEIGHT_EST = 336;
 const VIEWPORT_PAD = 8;
@@ -53,27 +56,100 @@ function normalizeTypedDateText(raw: string): string {
   if (/^\d{8}$/.test(thaiToArabic)) {
     const first4 = Number(thaiToArabic.slice(0, 4));
     const last4 = Number(thaiToArabic.slice(4, 8));
-    if ((last4 >= 2400 && last4 <= 2700) || (last4 >= 1900 && last4 <= 2200)) {
+    if ((last4 >= 2400 && last4 <= 2999) || (last4 >= 1900 && last4 <= 2399)) {
       return `${thaiToArabic.slice(0, 2)}/${thaiToArabic.slice(2, 4)}/${thaiToArabic.slice(4, 8)}`;
     }
-    if ((first4 >= 1900 && first4 <= 2200) || (first4 >= 2400 && first4 <= 2700)) {
+    if ((first4 >= 1900 && first4 <= 2399) || (first4 >= 2400 && first4 <= 2999)) {
       return `${thaiToArabic.slice(0, 4)}-${thaiToArabic.slice(4, 6)}-${thaiToArabic.slice(6, 8)}`;
     }
   }
   return thaiToArabic;
 }
 
+/**
+ * Wraps `parseThaiDateInput` and extends support to wide future B.E. years (up to 2999 B.E.)
+ * so dates beyond `thaiDate.ts`'s default 2700 B.E. cap remain valid when `maxYearBe = 2800`.
+ */
+function parsePickerDateInput(raw: string): ParsedThaiDate | null {
+  const base = parseThaiDateInput(raw);
+  if (base) return base;
+
+  let convertedThaiDigits = false;
+  const arabic = String(raw || '')
+    .trim()
+    .replace(/[๐-๙]/g, (c) => {
+      convertedThaiDigits = true;
+      return String(c.charCodeAt(0) - 0x0e50);
+    });
+  if (!arabic) return null;
+
+  let day = 0;
+  let month = 0;
+  let year = 0;
+
+  const dmy = arabic.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (dmy) {
+    day = Number(dmy[1]);
+    month = Number(dmy[2]);
+    year = Number(dmy[3]);
+  } else {
+    const ymd = arabic.match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/);
+    if (!ymd) return null;
+    year = Number(ymd[1]);
+    month = Number(ymd[2]);
+    day = Number(ymd[3]);
+  }
+
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+
+  let convertedCeToBe = false;
+  let yearCe = year;
+  let yearBe = year;
+  if (year >= 1900 && year <= 2399) {
+    yearCe = year;
+    yearBe = year + 543;
+    convertedCeToBe = true;
+  } else if (year >= 2400 && year <= 2999) {
+    yearBe = year;
+    yearCe = year - 543;
+  } else {
+    return null;
+  }
+
+  const check = new Date(Date.UTC(yearCe, month - 1, day));
+  if (
+    check.getUTCFullYear() !== yearCe ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  const dd = String(day).padStart(2, '0');
+  const mm = String(month).padStart(2, '0');
+  return {
+    isoCe: `${String(yearCe).padStart(4, '0')}-${mm}-${dd}`,
+    displayBe: `${dd}/${mm}/${yearBe}`,
+    yearBe,
+    yearCe,
+    month,
+    day,
+    convertedCeToBe,
+    convertedThaiDigits,
+  };
+}
+
 function validateTypedThaiDate(
   rawText: string,
   minYearBe: number,
   maxYearBe: number
-): { valid: boolean; error: string; parsed: ReturnType<typeof parseThaiDateInput> } {
+): { valid: boolean; error: string; parsed: ParsedThaiDate | null } {
   const trimmed = rawText.trim();
   if (!trimmed) {
     return { valid: true, error: '', parsed: null };
   }
   const normalized = normalizeTypedDateText(trimmed);
-  const parsed = parseThaiDateInput(normalized);
+  const parsed = parsePickerDateInput(normalized);
   if (!parsed) {
     return {
       valid: false,
@@ -99,6 +175,13 @@ function getFirstWeekdayCe(yearCe: number, monthIndex0: number): number {
   return new Date(Date.UTC(yearCe, monthIndex0, 1)).getUTCDay();
 }
 
+function getYearPageStartBe(targetYearBe: number, minYearBe: number, maxYearBe: number): number {
+  const clampedTarget = Math.min(maxYearBe, Math.max(minYearBe, targetYearBe));
+  const aligned = Math.floor((clampedTarget - 1) / 5) * 5 + 1;
+  const maxPageStart = Math.max(minYearBe, maxYearBe - 4);
+  return Math.min(maxPageStart, Math.max(minYearBe, aligned));
+}
+
 export function ThaiDatePicker({
   value,
   onChange,
@@ -106,7 +189,7 @@ export function ThaiDatePicker({
   placeholder = 'วว/ดด/พ.ศ.',
   disabled = false,
   minYearBe = 2450,
-  maxYearBe = 2620,
+  maxYearBe = 2800,
   showThaiPreview = false,
   className = '',
   id,
@@ -134,16 +217,25 @@ export function ThaiDatePicker({
   const todayIso = useMemo(() => getTodayIsoBangkok(), []);
   const currentYearBe = useMemo(() => getCurrentYearBeBangkok(), []);
 
-  const initialView = useMemo(() => {
-    const parsed = value ? parseThaiDateInput(value) : parseThaiDateInput(todayIso);
-    if (parsed) {
-      return { yearBe: parsed.yearBe, monthIndex: parsed.month - 1 };
-    }
-    return { yearBe: currentYearBe, monthIndex: 0 };
-  }, [value, todayIso, currentYearBe]);
+  const todayParts = useMemo(() => parsePickerDateInput(todayIso), [todayIso]);
+  const selectedParts = useMemo(() => (value ? parsePickerDateInput(value) : null), [value]);
 
+  const initialView = useMemo(() => {
+    const parsed = selectedParts ?? todayParts;
+    if (parsed) {
+      const clampedYearBe = Math.min(maxYearBe, Math.max(minYearBe, parsed.yearBe));
+      return { yearBe: clampedYearBe, monthIndex: parsed.month - 1 };
+    }
+    const clampedYearBe = Math.min(maxYearBe, Math.max(minYearBe, currentYearBe));
+    return { yearBe: clampedYearBe, monthIndex: 0 };
+  }, [selectedParts, todayParts, currentYearBe, minYearBe, maxYearBe]);
+
+  const [viewMode, setViewMode] = useState<CalendarViewMode>('year');
   const [viewYearBe, setViewYearBe] = useState<number>(initialView.yearBe);
   const [viewMonthIndex, setViewMonthIndex] = useState<number>(initialView.monthIndex);
+  const [yearPageStartBe, setYearPageStartBe] = useState<number>(() =>
+    getYearPageStartBe(initialView.yearBe, minYearBe, maxYearBe)
+  );
 
   const validation = useMemo(
     () => validateTypedThaiDate(inputText, minYearBe, maxYearBe),
@@ -233,7 +325,13 @@ export function ThaiDatePicker({
   useLayoutEffect(() => {
     if (!open) return;
     updatePopoverPosition();
-  }, [open, updatePopoverPosition, viewYearBe, viewMonthIndex]);
+  }, [open, updatePopoverPosition, viewMode, yearPageStartBe, viewYearBe, viewMonthIndex]);
+
+  useEffect(() => {
+    if (disabled && open) {
+      setOpen(false);
+    }
+  }, [disabled, open]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -274,17 +372,31 @@ export function ThaiDatePicker({
     };
   }, [open, updatePopoverPosition]);
 
-  const openPopover = () => {
+  const syncViewToCurrentValue = () => {
+    const parsed = value ? parsePickerDateInput(value) : parsePickerDateInput(todayIso);
+    const rawYearBe = parsed ? parsed.yearBe : currentYearBe;
+    const clampedYearBe = Math.min(maxYearBe, Math.max(minYearBe, rawYearBe));
+    const nextMonthIndex = parsed ? parsed.month - 1 : 0;
+    setViewYearBe(clampedYearBe);
+    setViewMonthIndex(nextMonthIndex);
+    setYearPageStartBe(getYearPageStartBe(clampedYearBe, minYearBe, maxYearBe));
+    setViewMode('year');
+  };
+
+  const handleInputClick = () => {
+    if (disabled || open) return;
+    syncViewToCurrentValue();
+    setOpen(true);
+  };
+
+  const togglePopover = () => {
     if (disabled) return;
-    const parsed = value ? parseThaiDateInput(value) : parseThaiDateInput(todayIso);
-    if (parsed) {
-      setViewYearBe(Math.min(maxYearBe, Math.max(minYearBe, parsed.yearBe)));
-      setViewMonthIndex(parsed.month - 1);
-    } else {
-      setViewYearBe(Math.min(maxYearBe, Math.max(minYearBe, currentYearBe)));
-      setViewMonthIndex(0);
+    if (open) {
+      setOpen(false);
+      return;
     }
-    setOpen((prev) => !prev);
+    syncViewToCurrentValue();
+    setOpen(true);
   };
 
   const commitTypedValue = (rawText: string) => {
@@ -346,12 +458,58 @@ export function ThaiDatePicker({
     const yearCe = viewYearBe - 543;
     const mm = String(viewMonthIndex + 1).padStart(2, '0');
     const dd = String(dayNum).padStart(2, '0');
-    const iso = `${yearCe}-${mm}-${dd}`;
+    const iso = `${String(yearCe).padStart(4, '0')}-${mm}-${dd}`;
     setInputError('');
     setInputText(`${dd}/${mm}/${viewYearBe}`);
     onChange(iso);
     setOpen(false);
   };
+
+  const maxYearPageStartBe = Math.max(minYearBe, maxYearBe - 4);
+  const yearPageEndBe = Math.min(maxYearBe, yearPageStartBe + 4);
+  const canPrevYearPage = yearPageStartBe > minYearBe;
+  const canNextYearPage = yearPageStartBe + 4 < maxYearBe;
+
+  const handlePrevYearPage = () => {
+    if (!canPrevYearPage) return;
+    setYearPageStartBe((prev) => Math.max(minYearBe, prev - 5));
+  };
+
+  const handleNextYearPage = () => {
+    if (!canNextYearPage) return;
+    setYearPageStartBe((prev) => Math.min(maxYearPageStartBe, prev + 5));
+  };
+
+  const handleSelectYear = (yBe: number) => {
+    if (yBe < minYearBe || yBe > maxYearBe) return;
+    setViewYearBe(yBe);
+    setViewMode('month');
+  };
+
+  const handleGoToYearView = () => {
+    setYearPageStartBe(getYearPageStartBe(viewYearBe, minYearBe, maxYearBe));
+    setViewMode('year');
+  };
+
+  const handlePrevYear = () => {
+    if (viewYearBe > minYearBe) {
+      setViewYearBe((prev) => prev - 1);
+    }
+  };
+
+  const handleNextYear = () => {
+    if (viewYearBe < maxYearBe) {
+      setViewYearBe((prev) => prev + 1);
+    }
+  };
+
+  const handleSelectMonth = (monthIdx: number) => {
+    setViewMonthIndex(monthIdx);
+    setViewMode('day');
+  };
+
+  const canPrevMonth = viewYearBe > minYearBe || viewMonthIndex > 0;
+  const canNextMonth = viewYearBe < maxYearBe || viewMonthIndex < 11;
 
   const handlePrevMonth = () => {
     if (viewMonthIndex === 0) {
@@ -377,7 +535,7 @@ export function ThaiDatePicker({
 
   const handlePickToday = () => {
     const today = getTodayIsoBangkok();
-    const parsed = parseThaiDateInput(today);
+    const parsed = parsePickerDateInput(today);
     if (!parsed || parsed.yearBe < minYearBe || parsed.yearBe > maxYearBe) {
       setInputError(`วันนี้ (พ.ศ. ${parsed?.yearBe ?? currentYearBe}) อยู่นอกช่วงปี ${minYearBe}–${maxYearBe}`);
       setOpen(false);
@@ -396,13 +554,13 @@ export function ThaiDatePicker({
     setOpen(false);
   };
 
-  const yearOptions = useMemo(() => {
-    const list: number[] = [];
-    for (let y = maxYearBe; y >= minYearBe; y -= 1) {
-      list.push(y);
+  const yearPageItems = useMemo(() => {
+    const items: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      items.push(yearPageStartBe + i);
     }
-    return list;
-  }, [minYearBe, maxYearBe]);
+    return items;
+  }, [yearPageStartBe]);
 
   const calendarCells = useMemo(() => {
     const yearCe = viewYearBe - 543;
@@ -416,6 +574,9 @@ export function ThaiDatePicker({
   }, [viewYearBe, viewMonthIndex]);
 
   const selectedIso = value || '';
+
+  const navBtnClass =
+    'w-8 h-8 rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] hover:bg-violet-50 dark:hover:bg-violet-950/50 hover:text-[#6D28D9] dark:hover:text-violet-300 flex items-center justify-center transition shrink-0 disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent';
 
   const popoverNode =
     open && typeof document !== 'undefined'
@@ -432,99 +593,217 @@ export function ThaiDatePicker({
             }}
             className="z-[9998] max-h-[calc(100dvh-16px)] overflow-y-auto rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] shadow-2xl p-3 text-slate-800 dark:text-slate-100 select-none"
           >
-            <div className="flex items-center justify-between gap-1.5 mb-2.5">
-              <button
-                type="button"
-                onClick={handlePrevMonth}
-                aria-label="เดือนก่อนหน้า"
-                className="w-8 h-8 rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] hover:bg-violet-50 dark:hover:bg-violet-950/50 hover:text-[#6D28D9] dark:hover:text-violet-300 flex items-center justify-center transition shrink-0"
-              >
-                <i className="fa-solid fa-chevron-left text-xs" />
-              </button>
-
-              <div className="flex items-center gap-1 flex-1 min-w-0">
-                <select
-                  aria-label="เลือกเดือน"
-                  value={viewMonthIndex}
-                  onChange={(e) => setViewMonthIndex(Number(e.target.value))}
-                  className="flex-1 min-w-0 px-1.5 py-1 text-xs font-bold rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42] text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500"
-                >
-                  {THAI_MONTHS_LONG.map((mName, idx) => (
-                    <option key={mName} value={idx}>
-                      {mName}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  aria-label="เลือกปีพุทธศักราช"
-                  value={viewYearBe}
-                  onChange={(e) => setViewYearBe(Number(e.target.value))}
-                  className="w-[4.75rem] px-1.5 py-1 text-xs font-bold rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42] text-[#6D28D9] dark:text-violet-300 focus:outline-none focus:ring-2 focus:ring-violet-500"
-                >
-                  {yearOptions.map((yBe) => (
-                    <option key={yBe} value={yBe}>
-                      พ.ศ. {yBe}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleNextMonth}
-                aria-label="เดือนถัดไป"
-                className="w-8 h-8 rounded-lg border border-[#E4DCF5] dark:border-[#3B2D66] hover:bg-violet-50 dark:hover:bg-violet-950/50 hover:text-[#6D28D9] dark:hover:text-violet-300 flex items-center justify-center transition shrink-0"
-              >
-                <i className="fa-solid fa-chevron-right text-xs" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-7 gap-0.5 mb-1">
-              {THAI_WEEKDAYS_SHORT.map((wd, idx) => (
-                <div
-                  key={wd}
-                  className={`text-center text-[11px] font-bold py-1 ${
-                    idx === 0
-                      ? 'text-rose-500'
-                      : idx === 6
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  {wd}
-                </div>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-7 gap-0.5">
-              {calendarCells.map((dayNum, idx) => {
-                if (dayNum === null) {
-                  return <div key={`empty-${idx}`} className="h-8" />;
-                }
-                const yearCe = viewYearBe - 543;
-                const cellIso = `${yearCe}-${String(viewMonthIndex + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
-                const isSelected = cellIso === selectedIso;
-                const isToday = cellIso === todayIso;
-
-                return (
+            {viewMode === 'year' && (
+              <>
+                <div className="flex items-center justify-between gap-1.5 mb-2.5">
                   <button
-                    key={cellIso}
                     type="button"
-                    onClick={() => handleSelectDay(dayNum)}
-                    className={`h-8 w-full rounded-lg text-xs font-semibold transition flex items-center justify-center ${
-                      isSelected
-                        ? 'bg-[#6D28D9] text-white shadow-xs font-bold'
-                        : isToday
-                          ? 'bg-violet-50 dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-300 ring-1 ring-violet-500 font-bold'
-                          : 'hover:bg-violet-50 dark:hover:bg-[#251C42] text-slate-700 dark:text-slate-200'
-                    }`}
+                    disabled={!canPrevYearPage}
+                    onClick={handlePrevYearPage}
+                    aria-label="5 ปีก่อนหน้า"
+                    className={navBtnClass}
                   >
-                    {dayNum}
+                    <i className="fa-solid fa-chevron-left text-xs" />
                   </button>
-                );
-              })}
-            </div>
+
+                  <div className="flex-1 text-center text-sm font-bold text-[#6D28D9] dark:text-violet-300 tracking-wide">
+                    {yearPageStartBe} – {yearPageEndBe}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!canNextYearPage}
+                    onClick={handleNextYearPage}
+                    aria-label="5 ปีถัดไป"
+                    className={navBtnClass}
+                  >
+                    <i className="fa-solid fa-chevron-right text-xs" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 py-1">
+                  {yearPageItems.map((yBe) => {
+                    const outOfRange = yBe < minYearBe || yBe > maxYearBe;
+                    const isSelectedYear = selectedParts?.yearBe === yBe;
+                    const isTodayYear = todayParts?.yearBe === yBe;
+
+                    return (
+                      <button
+                        key={yBe}
+                        type="button"
+                        disabled={outOfRange}
+                        onClick={() => handleSelectYear(yBe)}
+                        className={`h-10 rounded-xl text-sm font-semibold transition flex items-center justify-center ${
+                          outOfRange
+                            ? 'opacity-30 cursor-not-allowed text-slate-400 dark:text-slate-600'
+                            : isSelectedYear
+                              ? 'bg-[#6D28D9] text-white shadow-xs font-bold'
+                              : isTodayYear
+                                ? 'bg-violet-50 dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-300 ring-1 ring-violet-500 font-bold'
+                                : 'bg-[#FAF8FF] dark:bg-[#251C42]/70 hover:bg-violet-50 dark:hover:bg-[#251C42] text-slate-700 dark:text-slate-200 border border-[#E4DCF5]/70 dark:border-[#3B2D66]/70'
+                        }`}
+                      >
+                        {yBe}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            {viewMode === 'month' && (
+              <>
+                <div className="flex items-center justify-between gap-1.5 mb-2.5">
+                  <button
+                    type="button"
+                    disabled={viewYearBe <= minYearBe}
+                    onClick={handlePrevYear}
+                    aria-label="ปีก่อนหน้า"
+                    className={navBtnClass}
+                  >
+                    <i className="fa-solid fa-chevron-left text-xs" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleGoToYearView}
+                    aria-label="เลือกปี"
+                    className="flex-1 h-8 px-2 rounded-lg text-sm font-bold text-[#6D28D9] dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-[#251C42] transition flex items-center justify-center gap-1"
+                  >
+                    <span>{viewYearBe}</span>
+                    <i className="fa-solid fa-caret-down text-[10px] opacity-70" />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={viewYearBe >= maxYearBe}
+                    onClick={handleNextYear}
+                    aria-label="ปีถัดไป"
+                    className={navBtnClass}
+                  >
+                    <i className="fa-solid fa-chevron-right text-xs" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 py-0.5">
+                  {THAI_MONTHS_LONG.map((monthName, mIdx) => {
+                    const isSelectedMonth =
+                      selectedParts?.yearBe === viewYearBe && selectedParts?.month - 1 === mIdx;
+                    const isTodayMonth =
+                      todayParts?.yearBe === viewYearBe && todayParts?.month - 1 === mIdx;
+
+                    return (
+                      <button
+                        key={monthName}
+                        type="button"
+                        onClick={() => handleSelectMonth(mIdx)}
+                        className={`h-9 px-1.5 rounded-xl text-xs font-semibold transition flex items-center justify-center truncate ${
+                          isSelectedMonth
+                            ? 'bg-[#6D28D9] text-white shadow-xs font-bold'
+                            : isTodayMonth
+                              ? 'bg-violet-50 dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-300 ring-1 ring-violet-500 font-bold'
+                              : 'hover:bg-violet-50 dark:hover:bg-[#251C42] text-slate-700 dark:text-slate-200 border border-[#E4DCF5]/60 dark:border-[#3B2D66]/60'
+                        }`}
+                      >
+                        {monthName}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            {viewMode === 'day' && (
+              <>
+                <div className="flex items-center justify-between gap-1.5 mb-2.5">
+                  <button
+                    type="button"
+                    disabled={!canPrevMonth}
+                    onClick={handlePrevMonth}
+                    aria-label="เดือนก่อนหน้า"
+                    className={navBtnClass}
+                  >
+                    <i className="fa-solid fa-chevron-left text-xs" />
+                  </button>
+
+                  <div className="flex items-center justify-center gap-1 flex-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('month')}
+                      aria-label="เลือกเดือน"
+                      className="h-8 px-2 rounded-lg text-xs font-bold text-slate-800 dark:text-slate-100 hover:bg-violet-50 dark:hover:bg-[#251C42] hover:text-[#6D28D9] dark:hover:text-violet-300 transition truncate"
+                    >
+                      {THAI_MONTHS_LONG[viewMonthIndex]}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleGoToYearView}
+                      aria-label="เลือกปี"
+                      className="h-8 px-2 rounded-lg text-xs font-bold text-[#6D28D9] dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-[#251C42] transition shrink-0"
+                    >
+                      {viewYearBe}
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!canNextMonth}
+                    onClick={handleNextMonth}
+                    aria-label="เดือนถัดไป"
+                    className={navBtnClass}
+                  >
+                    <i className="fa-solid fa-chevron-right text-xs" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-7 gap-0.5 mb-1">
+                  {THAI_WEEKDAYS_SHORT.map((wd, idx) => (
+                    <div
+                      key={wd}
+                      className={`text-center text-[11px] font-bold py-1 ${
+                        idx === 0
+                          ? 'text-rose-500'
+                          : idx === 6
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {wd}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-7 gap-0.5">
+                  {calendarCells.map((dayNum, idx) => {
+                    if (dayNum === null) {
+                      return <div key={`empty-${idx}`} className="h-8" />;
+                    }
+                    const yearCe = viewYearBe - 543;
+                    const cellIso = `${String(yearCe).padStart(4, '0')}-${String(viewMonthIndex + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                    const isSelected = cellIso === selectedIso;
+                    const isToday = cellIso === todayIso;
+
+                    return (
+                      <button
+                        key={cellIso}
+                        type="button"
+                        onClick={() => handleSelectDay(dayNum)}
+                        className={`h-8 w-full rounded-lg text-xs font-semibold transition flex items-center justify-center ${
+                          isSelected
+                            ? 'bg-[#6D28D9] text-white shadow-xs font-bold'
+                            : isToday
+                              ? 'bg-violet-50 dark:bg-violet-950/60 text-[#6D28D9] dark:text-violet-300 ring-1 ring-violet-500 font-bold'
+                              : 'hover:bg-violet-50 dark:hover:bg-[#251C42] text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
+                        {dayNum}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
 
             <div className="mt-2.5 pt-2 border-t border-[#E4DCF5] dark:border-[#3B2D66] flex items-center justify-between gap-2">
               <button
@@ -561,6 +840,7 @@ export function ThaiDatePicker({
           data-thai-date-invalid={isInvalid ? 'true' : undefined}
           disabled={disabled}
           value={inputText}
+          onClick={handleInputClick}
           onChange={handleInputChange}
           onBlur={() => commitTypedValue(inputText)}
           onKeyDown={(e) => {
@@ -594,7 +874,7 @@ export function ThaiDatePicker({
           <button
             type="button"
             disabled={disabled}
-            onClick={openPopover}
+            onClick={togglePopover}
             aria-label="เปิดปฏิทิน พ.ศ."
             className="w-7 h-7 rounded-lg text-[#6D28D9] dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-950/50 flex items-center justify-center transition disabled:opacity-40"
           >

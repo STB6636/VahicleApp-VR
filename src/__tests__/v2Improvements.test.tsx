@@ -648,12 +648,13 @@ describe('v2.0 UI Flows — USER Role Block (Req 4.1) & 5-Tab SettingsPage', () 
     });
     await flushPromises();
 
-    // Visible for CAR with CENTRAL selected by default
+    // Visible for CAR with neither radio pre-selected by default (blank & required on create)
     const posRadio = document.body.querySelector('input[type="radio"][value="POSITION"]') as HTMLInputElement;
     const cenRadio = document.body.querySelector('input[type="radio"][value="CENTRAL"]') as HTMLInputElement;
     expect(posRadio).toBeTruthy();
     expect(cenRadio).toBeTruthy();
-    expect(cenRadio.checked).toBe(true);
+    expect(posRadio.checked).toBe(false);
+    expect(cenRadio.checked).toBe(false);
 
     // Select POSITION (แบบ 1)
     await act(async () => {

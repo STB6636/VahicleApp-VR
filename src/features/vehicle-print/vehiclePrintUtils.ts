@@ -5,6 +5,8 @@ export const A4_PORTRAIT_HEIGHT = 3508;
 export const A4_LANDSCAPE_WIDTH = 3508;
 export const A4_LANDSCAPE_HEIGHT = 2480;
 export const PRINT_FONT_FAMILY = '"Sarabun", sans-serif';
+/** Official Thai government document body font size: 16 pt at 300 DPI (16 * 300 / 72 = 66.67px → 67px). */
+export const FORM_BODY_FONT_PX = 67;
 
 const ARABIC_TO_THAI: Record<string, string> = {
   '0': '๐',
@@ -62,6 +64,9 @@ export async function ensureSarabunLoaded(): Promise<void> {
       document.fonts.load('400 28px Sarabun'),
       document.fonts.load('600 28px Sarabun'),
       document.fonts.load('700 28px Sarabun'),
+      document.fonts.load(`400 ${FORM_BODY_FONT_PX}px Sarabun`),
+      document.fonts.load(`600 ${FORM_BODY_FONT_PX}px Sarabun`),
+      document.fonts.load(`700 ${FORM_BODY_FONT_PX}px Sarabun`),
     ]);
     await document.fonts.ready;
   } catch {
@@ -239,8 +244,9 @@ export function drawWrappedCellLines(
         ? x + width - padX
         : x + padX;
 
+  const maxWidth = Math.max(1, width - padX * 2);
   lines.forEach((line, idx) => {
-    ctx.fillText(line, drawX, startY + idx * options.lineHeight);
+    ctx.fillText(line, drawX, startY + idx * options.lineHeight, maxWidth);
   });
   ctx.restore();
 }

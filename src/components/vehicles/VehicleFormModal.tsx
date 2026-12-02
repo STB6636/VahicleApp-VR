@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
-import { ThaiDatePicker, focusInvalidThaiDateInput } from '@/components/common/ThaiDatePicker';
+import {
+  ThaiDatePicker,
+  findInvalidThaiDateInput,
+  focusInvalidThaiDateInput,
+} from '@/components/common/ThaiDatePicker';
 import { SmartCaretakerCombobox } from '@/components/common/SmartCaretakerCombobox';
 import { VehicleStatusBadge } from '@/components/common/VehicleStatusBadge';
 import { vehicleService } from '@/services/vehicleService';
@@ -14,6 +18,7 @@ import {
   extractGoogleDriveId,
   isValidGasExecUrl,
   validateAttachmentFile,
+  validateImageFile,
 } from '@/services/driveBridgeService';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { QUERY_KEYS } from '@/lib/queryClient';
@@ -24,6 +29,14 @@ import {
 } from '@/lib/vehicleStatus';
 import { formatVehicleCaretakerPositionLevel } from '@/lib/caretakerFormatter';
 import { getTodayIsoBangkok } from '@/lib/thaiDate';
+import {
+  containsThaiText,
+  formatAssetCodeDisplay,
+  isValidAssetCode,
+  normalizeEnglishUpper,
+  normalizeThaiLicensePlate,
+  stripAssetCodeDigits,
+} from '@/lib/vehicleFormUtils';
 import { useAuthStore, isVehicleSuperAdmin } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
 import type {
@@ -73,6 +86,16 @@ function addOneYearIso(isoDate: string): string {
 
 type BaseOperationalStatus = 'NORMAL' | 'MAINTENANCE' | 'DECOMMISSIONED' | 'DISPOSED';
 
+type VehicleFormTab = 'basic' | 'specs' | 'org_status';
+
+const FORM_TABS: Array<{ id: VehicleFormTab; label: string; icon: string }> = [
+  { id: 'basic', label: 'ข้อมูลหลักและทะเบียน', icon: 'fa-id-card' },
+  { id: 'specs', label: 'รายละเอียดและรูปภาพ', icon: 'fa-sliders' },
+  { id: 'org_status', label: 'สังกัด ผู้ดูแล และสถานะ', icon: 'fa-sitemap' },
+];
+
+const TAB_ORDER: VehicleFormTab[] = ['basic', 'specs', 'org_status'];
+
 const OPERATIONAL_STATUS_OPTIONS: Array<{
   code: BaseOperationalStatus;
   labelTh: string;
@@ -115,7 +138,7 @@ function toBaseOperationalStatus(code: VehicleStatusCode): BaseOperationalStatus
 
 const vehicleFormSchema = z.object({
   vehicle_type_id: z.string().min(1, 'กรุณาเลือกประเภทยานพาหนะ'),
-  vehicle_usage_type: z.enum(['POSITION', 'CENTRAL']).optional(),
+  vehicle_usage_type: z.enum(['POSITION', 'CENTRAL', '']).optional(),
   license_plate: z.string().optional(),
   province: z.string().optional(),
   vessel_name: z.string().optional(),
@@ -125,6 +148,7 @@ const vehicleFormSchema = z.object({
   license_issue_date: z.string().optional(),
   brand: z.string().optional(),
   model: z.string().optional(),
+  asset_code: z.string().optional(),
   model_year: z.string().optional(),
   engine_cc: z.string().optional(),
   price: z.string().optional(),
@@ -141,12 +165,41 @@ const vehicleFormSchema = z.object({
 
 type VehicleFormValues = z.infer<typeof vehicleFormSchema>;
 
+const FIELD_TO_TAB: Record<keyof VehicleFormValues, VehicleFormTab> = {
+  vehicle_type_id: 'basic',
+  current_expiry_date: 'basic',
+  vehicle_usage_type: 'basic',
+  license_plate: 'basic',
+  province: 'basic',
+  brand: 'basic',
+  model: 'basic',
+  asset_code: 'basic',
+  vessel_name: 'basic',
+  vessel_license_no: 'basic',
+  asset_name: 'basic',
+  license_no: 'basic',
+  license_issue_date: 'basic',
+  model_year: 'specs',
+  engine_cc: 'specs',
+  price: 'specs',
+  acquisition_date: 'specs',
+  office_id: 'org_status',
+  department_id: 'org_status',
+  division_id: 'org_status',
+  caretaker_personnel_id: 'org_status',
+  status_code: 'org_status',
+  disposal_date: 'org_status',
+  remarks: 'org_status',
+};
+
 export interface VehicleFormModalProps {
   open: boolean;
   onClose: () => void;
   editingVehicle: VehicleEnrichedRow | null;
   vehicleTypes: VehicleTypeRow[];
   existingProvinces: string[];
+  existingBrands?: string[];
+  existingModels?: string[];
 }
 
 export function VehicleFormModal({
@@ -155,6 +208,8 @@ export function VehicleFormModal({
   editingVehicle,
   vehicleTypes,
   existingProvinces,
+  existingBrands = [],
+  existingModels = [],
 }: VehicleFormModalProps) {
   const qc = useQueryClient();
   const showToast = useUiStore((s) => s.showToast);
@@ -163,15 +218,20 @@ export function VehicleFormModal({
   const appPermission = useAuthStore((s) => s.appPermission);
   const isSuper = isVehicleSuperAdmin(user, appPermission);
 
+  const [activeTab, setActiveTab] = useState<VehicleFormTab>('basic');
   const [useCaretaker, setUseCaretaker] = useState(false);
   const [showAllInOrg, setShowAllInOrg] = useState(false);
   const [vesselFile, setVesselFile] = useState<File | null>(null);
   const [licenseDocFile, setLicenseDocFile] = useState<File | null>(null);
   const [existingLicenseDocUrl, setExistingLicenseDocUrl] = useState<string | null>(null);
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [existingPhotoUrl, setExistingPhotoUrl] = useState<string | null>(null);
   const [linkedVessels, setLinkedVessels] = useState<LinkedVesselDraft[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const licenseDocInputRef = useRef<HTMLInputElement | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   const { settings } = useAppSettings(open);
   const warningDays = settings.warningDaysBefore;
@@ -179,12 +239,29 @@ export function VehicleFormModal({
   const driveBridgeUrl = settings.gasDriveBridgeUrl;
   const vesselFolderId = settings.vesselLicenseFolderId;
   const activityFolderId = settings.activityFolderId;
+  const vehiclePhotoFolderId = settings.vehiclePhotoFolderId;
   const canUploadVesselFile = Boolean(
     isValidGasExecUrl(driveBridgeUrl) && extractGoogleDriveId(vesselFolderId)
   );
   const canUploadOtherDocFile = Boolean(
     isValidGasExecUrl(driveBridgeUrl) && extractGoogleDriveId(activityFolderId)
   );
+  const canUploadVehiclePhoto = Boolean(
+    isValidGasExecUrl(driveBridgeUrl) && extractGoogleDriveId(vehiclePhotoFolderId)
+  );
+
+  // Manage object URL preview for newly picked vehicle photo
+  useEffect(() => {
+    if (!photoFile) {
+      setPhotoPreviewUrl(null);
+      return;
+    }
+    const objectUrl = URL.createObjectURL(photoFile);
+    setPhotoPreviewUrl(objectUrl);
+    return () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [photoFile]);
 
   const { data: orgUnits = [], isLoading: loadingOrgUnits } = useQuery({
     queryKey: QUERY_KEYS.portalOrgUnits,
@@ -193,15 +270,6 @@ export function VehicleFormModal({
     staleTime: 5 * 60_000,
   });
 
-  const defaultTypeId = useMemo(
-    () =>
-      vehicleTypes.find((t) => t.is_default)?.id ??
-      vehicleTypes.find((t) => t.code === 'CAR')?.id ??
-      vehicleTypes[0]?.id ??
-      '',
-    [vehicleTypes]
-  );
-
   const {
     register,
     control,
@@ -209,12 +277,15 @@ export function VehicleFormModal({
     watch,
     reset,
     setValue,
+    setError,
+    clearErrors,
     formState: { errors },
   } = useForm<VehicleFormValues>({
     resolver: zodResolver(vehicleFormSchema),
     defaultValues: {
-      vehicle_type_id: defaultTypeId,
-      vehicle_usage_type: 'CENTRAL',
+      vehicle_type_id: '',
+      vehicle_usage_type: '',
+      asset_code: '',
       status_code: 'NORMAL',
       current_expiry_date: '',
     },
@@ -225,6 +296,7 @@ export function VehicleFormModal({
   const watchedDeptId = watch('department_id');
   const watchedStatus = watch('status_code');
   const watchedExpiry = watch('current_expiry_date');
+  const watchedAssetCode = watch('asset_code');
 
   // Scoped Org Units hierarchy (Lv2 สำนักงาน/กอง -> Lv3 ส่วน/ฝ่าย -> Lv4 กลุ่มงาน)
   const isUnassignedAdmin = Boolean(!isSuper && user?.role === 'ADMIN' && !user.admin_scope);
@@ -271,15 +343,19 @@ export function VehicleFormModal({
     if (wasOpenRef.current) return;
     wasOpenRef.current = true;
 
+    setActiveTab('basic');
     setFormError(null);
     setVesselFile(null);
     setLicenseDocFile(null);
+    setPhotoFile(null);
     if (licenseDocInputRef.current) licenseDocInputRef.current.value = '';
+    if (photoInputRef.current) photoInputRef.current.value = '';
     setShowAllInOrg(false);
 
     if (editingVehicle) {
       setUseCaretaker(Boolean(editingVehicle.caretaker_personnel_id));
       setExistingLicenseDocUrl(editingVehicle.license_doc_url ?? null);
+      setExistingPhotoUrl(editingVehicle.photo_url ?? null);
       const initialLinked: LinkedVesselDraft[] = (editingVehicle.linked_vessels ?? []).map(
         (lv, idx) => ({
           key: lv.id || `lv-edit-${idx}`,
@@ -311,6 +387,7 @@ export function VehicleFormModal({
         license_issue_date: editingVehicle.license_issue_date || '',
         brand: editingVehicle.brand || '',
         model: editingVehicle.model || '',
+        asset_code: formatAssetCodeDisplay(editingVehicle.asset_code),
         model_year: editingVehicle.model_year != null ? String(editingVehicle.model_year) : '',
         engine_cc: editingVehicle.engine_cc != null ? String(editingVehicle.engine_cc) : '',
         price: editingVehicle.price != null ? String(editingVehicle.price) : '',
@@ -327,6 +404,7 @@ export function VehicleFormModal({
     } else {
       setUseCaretaker(false);
       setExistingLicenseDocUrl(null);
+      setExistingPhotoUrl(null);
       setLinkedVessels([]);
       const defaultOfficeId =
         scopedOfficeId ||
@@ -346,8 +424,8 @@ export function VehicleFormModal({
             : '');
 
       reset({
-        vehicle_type_id: defaultTypeId,
-        vehicle_usage_type: 'CENTRAL',
+        vehicle_type_id: '',
+        vehicle_usage_type: '',
         license_plate: '',
         province: settings.defaultProvince,
         vessel_name: '',
@@ -357,6 +435,7 @@ export function VehicleFormModal({
         license_issue_date: '',
         brand: '',
         model: '',
+        asset_code: '',
         model_year: '',
         engine_cc: '',
         price: '',
@@ -374,7 +453,6 @@ export function VehicleFormModal({
   }, [
     open,
     editingVehicle,
-    defaultTypeId,
     personnel,
     user,
     scopedOfficeId,
@@ -382,13 +460,6 @@ export function VehicleFormModal({
     settings.defaultProvince,
     reset,
   ]);
-
-  // Backfill defaultTypeId if vehicleTypes loads asynchronously
-  useEffect(() => {
-    if (open && !editingVehicle && !watchedTypeId && defaultTypeId) {
-      setValue('vehicle_type_id', defaultTypeId);
-    }
-  }, [open, editingVehicle, watchedTypeId, defaultTypeId, setValue]);
 
   // Auto-sync parent office_id for Lv3 scoped admin once orgUnits loads
   useEffect(() => {
@@ -405,6 +476,7 @@ export function VehicleFormModal({
     selectedType?.asset_category ?? (selectedType?.is_vessel ? 'VESSEL' : 'CAR');
   const isVessel = selectedCategory === 'VESSEL';
   const isOther = selectedCategory === 'OTHER';
+  const isCar = !isVessel && !isOther;
 
   const { data: allVehiclesForLink = [] } = useQuery({
     queryKey: QUERY_KEYS.vehicles,
@@ -514,6 +586,48 @@ export function VehicleFormModal({
     });
   }, [watchedExpiry, watchedStatus, warningDays]);
 
+  const tabHasError = useMemo(() => {
+    const errorKeys = Object.keys(errors) as Array<keyof VehicleFormValues>;
+    return {
+      basic: errorKeys.some((k) => FIELD_TO_TAB[k] === 'basic'),
+      specs: errorKeys.some((k) => FIELD_TO_TAB[k] === 'specs'),
+      org_status: errorKeys.some((k) => FIELD_TO_TAB[k] === 'org_status'),
+    };
+  }, [errors]);
+
+  const existingPhotoDriveId = extractGoogleDriveId(existingPhotoUrl);
+  const existingPhotoThumbUrl = existingPhotoDriveId
+    ? `https://drive.google.com/thumbnail?id=${existingPhotoDriveId}&sz=w800`
+    : existingPhotoUrl || null;
+
+  const assetCodeDigitsCount = stripAssetCodeDigits(watchedAssetCode || '').length;
+
+  const failValidation = (
+    tab: VehicleFormTab,
+    message: string,
+    fieldName?: keyof VehicleFormValues
+  ) => {
+    setActiveTab(tab);
+    setFormError(message);
+    if (fieldName) {
+      setError(fieldName, { type: 'manual', message });
+    }
+  };
+
+  const onInvalid = (fieldErrors: FieldErrors<VehicleFormValues>) => {
+    const errorKeys = Object.keys(fieldErrors) as Array<keyof VehicleFormValues>;
+    if (errorKeys.length === 0) return;
+    for (const tab of TAB_ORDER) {
+      const firstKey = errorKeys.find((k) => FIELD_TO_TAB[k] === tab);
+      if (firstKey) {
+        setActiveTab(tab);
+        const msg = fieldErrors[firstKey]?.message;
+        setFormError(msg ? String(msg) : 'กรุณาตรวจสอบข้อมูลที่จำเป็นให้ครบถ้วน');
+        break;
+      }
+    }
+  };
+
   const onSubmit = async (values: VehicleFormValues) => {
     setFormError(null);
 
@@ -522,28 +636,118 @@ export function VehicleFormModal({
       return;
     }
 
-    if (focusInvalidThaiDateInput(document.getElementById('vehicle-form-root'))) {
+    const formRoot = document.getElementById('vehicle-form-root');
+    const invalidDateEl = findInvalidThaiDateInput(formRoot);
+    if (invalidDateEl) {
+      const panelTab = invalidDateEl
+        .closest('[data-tab-panel]')
+        ?.getAttribute('data-tab-panel') as VehicleFormTab | null;
+      if (panelTab && TAB_ORDER.includes(panelTab)) {
+        setActiveTab(panelTab);
+      }
+      focusInvalidThaiDateInput(formRoot);
       setFormError('กรุณาตรวจสอบรูปแบบวันที่ พ.ศ. ให้ถูกต้อง');
       return;
     }
 
+    // Tab 1: Category-specific primary validations
+    let normalizedPlate = '';
+    let normalizedBrand = '';
+    let normalizedModel = '';
+
     if (isOther) {
       if (!values.asset_name?.trim()) {
-        setFormError('กรุณาระบุชื่อเสาผูกเรือ / ชื่อทรัพย์สิน');
+        failValidation('basic', 'กรุณาระบุชื่อเสาผูกเรือ / ชื่อทรัพย์สิน', 'asset_name');
         return;
       }
     } else if (isVessel) {
       if (!values.vessel_name?.trim()) {
-        setFormError('กรุณาระบุชื่อเรือสำหรับยานพาหนะประเภทเรือ');
+        failValidation('basic', 'กรุณาระบุชื่อเรือสำหรับยานพาหนะประเภทเรือ', 'vessel_name');
         return;
       }
-    } else if (!values.license_plate?.trim()) {
-      setFormError('กรุณาระบุหมายเลขทะเบียนรถ');
+    } else {
+      // CAR validations
+      if (values.vehicle_usage_type !== 'POSITION' && values.vehicle_usage_type !== 'CENTRAL') {
+        failValidation('basic', 'กรุณาเลือกประเภทการใช้รถ (แบบ 1 หรือ แบบ 2)', 'vehicle_usage_type');
+        return;
+      }
+
+      normalizedPlate = normalizeThaiLicensePlate(values.license_plate || '');
+      if (!normalizedPlate) {
+        failValidation('basic', 'กรุณาระบุหมายเลขทะเบียนรถ', 'license_plate');
+        return;
+      }
+      setValue('license_plate', normalizedPlate);
+
+      if (!values.province?.trim()) {
+        failValidation('basic', 'กรุณาระบุจังหวัด', 'province');
+        return;
+      }
+
+      const rawBrand = (values.brand || '').trim();
+      if (!rawBrand) {
+        failValidation('basic', 'กรุณาระบุยี่ห้อ (ภาษาอังกฤษ)', 'brand');
+        return;
+      }
+      if (containsThaiText(rawBrand)) {
+        failValidation('basic', 'กรุณากรอก ยี่ห้อ เป็นภาษาอังกฤษ', 'brand');
+        return;
+      }
+      normalizedBrand = normalizeEnglishUpper(rawBrand);
+      setValue('brand', normalizedBrand);
+
+      const rawModel = (values.model || '').trim();
+      if (!rawModel) {
+        failValidation('basic', 'กรุณาระบุรุ่น (ภาษาอังกฤษ)', 'model');
+        return;
+      }
+      if (containsThaiText(rawModel)) {
+        failValidation('basic', 'กรุณากรอก รุ่น เป็นภาษาอังกฤษ', 'model');
+        return;
+      }
+      normalizedModel = normalizeEnglishUpper(rawModel);
+      setValue('model', normalizedModel);
+    }
+
+    // Optional 25-digit asset_code (applies to all categories in Tab 1)
+    const rawAssetCode = (values.asset_code || '').trim();
+    if (rawAssetCode && !isValidAssetCode(rawAssetCode)) {
+      failValidation(
+        'basic',
+        'หมายเลขครุภัณฑ์ต้องเป็นตัวเลขครบ 25 หลัก (รูปแบบ xxxx-xxxxxxxx-xxxxxxxx-xxxxx)',
+        'asset_code'
+      );
+      return;
+    }
+    const normalizedAssetCode = rawAssetCode ? stripAssetCodeDigits(rawAssetCode) : null;
+
+    // Tab 2: Specs numeric validations
+    const parsedYear = values.model_year?.trim() ? Number(values.model_year) : null;
+    if (parsedYear !== null && (!Number.isInteger(parsedYear) || parsedYear < 1950 || parsedYear > 2650)) {
+      failValidation('specs', 'ปีที่จดทะเบียนไม่ถูกต้อง (กรุณาระบุตัวเลขปี เช่น 2566 หรือ 2023)', 'model_year');
+      return;
+    }
+
+    const parsedCc = values.engine_cc?.trim() ? Number(values.engine_cc) : null;
+    if (parsedCc !== null && (!Number.isFinite(parsedCc) || parsedCc < 0)) {
+      failValidation('specs', 'ความจุกระบอกสูบ (CC) ต้องเป็นตัวเลขที่ไม่ติดลบ', 'engine_cc');
+      return;
+    }
+
+    const parsedPrice = values.price?.trim() ? Number(values.price) : null;
+    if (parsedPrice !== null && (!Number.isFinite(parsedPrice) || parsedPrice < 0)) {
+      failValidation('specs', 'ราคา (บาท) ต้องเป็นตัวเลขที่ไม่ติดลบ', 'price');
+      return;
+    }
+
+    // Tab 3: Org, Caretaker & Status validations
+    if (useCaretaker && !values.caretaker_personnel_id) {
+      failValidation('org_status', 'กรุณาเลือกผู้ดูแลจากรายชื่อ หรือปิดสวิตช์ระบุตัวบุคคลผู้ดูแล', 'caretaker_personnel_id');
       return;
     }
 
     if (values.status_code === 'DISPOSED' && !values.disposal_date) {
-      setFormError('กรุณาระบุวันที่จำหน่ายเมื่อเลือกสถานะ "จำหน่าย"');
+      failValidation('org_status', 'กรุณาระบุวันที่จำหน่ายเมื่อเลือกสถานะ "จำหน่าย"', 'disposal_date');
       return;
     }
 
@@ -553,32 +757,13 @@ export function VehicleFormModal({
           ? ['DECOMMISSIONED', 'DISPOSED']
           : ['DISPOSED'];
       if (!allowedNext.includes(values.status_code)) {
-        setFormError('เฉพาะผู้ดูแลระบบสูงสุด (SuperAdmin) เท่านั้นที่สามารถคืนสถานะจากยุบสภาพหรือจำหน่ายได้');
+        failValidation(
+          'org_status',
+          'เฉพาะผู้ดูแลระบบสูงสุด (SuperAdmin) เท่านั้นที่สามารถคืนสถานะจากยุบสภาพหรือจำหน่ายได้',
+          'status_code'
+        );
         return;
       }
-    }
-
-    if (useCaretaker && !values.caretaker_personnel_id) {
-      setFormError('กรุณาเลือกผู้ดูแลจากรายชื่อ หรือปิดสวิตช์ระบุตัวบุคคลผู้ดูแล');
-      return;
-    }
-
-    const parsedYear = values.model_year?.trim() ? Number(values.model_year) : null;
-    if (parsedYear !== null && (!Number.isInteger(parsedYear) || parsedYear < 1950 || parsedYear > 2650)) {
-      setFormError('ปีที่จดทะเบียนไม่ถูกต้อง (กรุณาระบุตัวเลขปี เช่น 2566 หรือ 2023)');
-      return;
-    }
-
-    const parsedCc = values.engine_cc?.trim() ? Number(values.engine_cc) : null;
-    if (parsedCc !== null && (!Number.isFinite(parsedCc) || parsedCc < 0)) {
-      setFormError('ความจุกระบอกสูบ (CC) ต้องเป็นตัวเลขที่ไม่ติดลบ');
-      return;
-    }
-
-    const parsedPrice = values.price?.trim() ? Number(values.price) : null;
-    if (parsedPrice !== null && (!Number.isFinite(parsedPrice) || parsedPrice < 0)) {
-      setFormError('ราคา (บาท) ต้องเป็นตัวเลขที่ไม่ติดลบ');
-      return;
     }
 
     // Ensure office_id is populated when a Lv3 department is chosen
@@ -598,13 +783,12 @@ export function VehicleFormModal({
         warningDays,
       });
 
-      const isCar = !isVessel && !isOther;
       const basePayload = {
         vehicle_type_id: values.vehicle_type_id,
         vehicle_usage_type: (isCar && values.vehicle_usage_type === 'POSITION'
           ? 'POSITION'
           : 'CENTRAL') as 'POSITION' | 'CENTRAL',
-        license_plate: isCar ? values.license_plate?.trim() || null : null,
+        license_plate: isCar ? normalizedPlate : null,
         province: isCar ? values.province?.trim() || null : null,
         vessel_name: isVessel ? values.vessel_name?.trim() || null : null,
         vessel_license_no: isVessel ? values.vessel_license_no?.trim() || null : null,
@@ -612,8 +796,10 @@ export function VehicleFormModal({
         license_no: isOther ? values.license_no?.trim() || null : null,
         license_issue_date: isOther ? values.license_issue_date || null : null,
         license_doc_url: isOther ? existingLicenseDocUrl : null,
-        brand: isCar ? values.brand?.trim() || null : null,
-        model: isCar ? values.model?.trim() || null : null,
+        brand: isCar ? normalizedBrand : null,
+        model: isCar ? normalizedModel : null,
+        asset_code: normalizedAssetCode,
+        photo_url: editingVehicle ? existingPhotoUrl : null,
         model_year: isCar ? parsedYear : null,
         engine_cc: isCar ? parsedCc : null,
         price: isCar ? parsedPrice : null,
@@ -642,10 +828,18 @@ export function VehicleFormModal({
           }))
         : [];
 
+      const resolvePhotoFolderLabel = (vehicleCode: string) =>
+        isOther
+          ? values.asset_name?.trim() || values.license_no?.trim() || vehicleCode
+          : isVessel
+            ? values.vessel_license_no?.trim() || values.vessel_name?.trim() || vehicleCode
+            : normalizedPlate || vehicleCode;
+
       if (editingVehicle) {
         let attachmentFolderId = editingVehicle.attachment_folder_id ?? null;
         let latestFileUrl = editingVehicle.latest_file_url ?? null;
         let licenseDocUrl = isOther ? existingLicenseDocUrl : null;
+        const partialWarnings: string[] = [];
 
         // If user explicitly removed the existing license doc on an OTHER asset, clear matching latest_file_url too
         if (
@@ -709,19 +903,55 @@ export function VehicleFormModal({
           await vehicleService.syncMooringPoleVessels(editingVehicle.id, linkedVesselsPayload);
         }
 
-        showToast('บันทึกการแก้ไขข้อมูลยานพาหนะเรียบร้อยแล้ว', 'success');
+        // Upload vehicle photo independently using partial updateVehicleAttachment
+        if (photoFile) {
+          try {
+            const photoLabel = resolvePhotoFolderLabel(editingVehicle.vehicle_code);
+            const photoUploadRes = await driveBridgeService.uploadFile({
+              bridgeUrl: driveBridgeUrl,
+              folderIdOrUrl: vehiclePhotoFolderId,
+              vehicleCode: editingVehicle.vehicle_code,
+              vehicleLabel: photoLabel,
+              level1FolderLabel: photoLabel,
+              existingFolderId: null,
+              targetType: 'vehicle_photo',
+              file: photoFile,
+              maxFileMb,
+            });
+            await vehicleService.updateVehicleAttachment(editingVehicle.id, {
+              photo_url: photoUploadRes.url,
+            });
+          } catch (photoErr) {
+            partialWarnings.push(
+              `อัปโหลดรูปยานพาหนะไม่สำเร็จ: ${
+                photoErr instanceof Error ? photoErr.message : 'กรุณาลองใหม่ในหน้าแก้ไข'
+              }`
+            );
+          }
+        }
+
+        if (partialWarnings.length > 0) {
+          showToast(
+            `บันทึกการแก้ไข ${editingVehicle.vehicle_code} แล้ว แต่${partialWarnings.join(' · ')}`,
+            'warning'
+          );
+        } else {
+          showToast('บันทึกการแก้ไขข้อมูลยานพาหนะเรียบร้อยแล้ว', 'success');
+        }
       } else {
         // Create vehicle first to obtain real `VHxxxx` code (prevents `NEW-VESSEL` folder & orphan files)
         const created = await vehicleService.createVehicle(basePayload);
+        const partialWarnings: string[] = [];
 
-        let partialWarning: string | null = null;
         if (isOther && linkedVesselsPayload.length > 0) {
           try {
             await vehicleService.syncMooringPoleVessels(created.id, linkedVesselsPayload);
           } catch (linkErr) {
-            partialWarning = `บันทึกข้อมูล ${created.vehicle_code} แล้ว แต่บันทึกรายการเรือที่ผูกไม่สำเร็จ: ${
-              linkErr instanceof Error ? linkErr.message : 'กรุณาเพิ่มใหม่ในหน้าแก้ไข'
-            }`;
+            partialWarnings.push(
+              `บันทึกรายการเรือที่ผูกไม่สำเร็จ: ${
+                linkErr instanceof Error ? linkErr.message : 'กรุณาเพิ่มใหม่ในหน้าแก้ไข'
+              }`
+            );
           }
         }
 
@@ -745,16 +975,11 @@ export function VehicleFormModal({
               latest_file_url: uploadRes.url,
             });
           } catch (uploadErr) {
-            showToast(
-              `บันทึกเรือ ${created.vehicle_code} แล้ว แต่อัปโหลดไฟล์ใบอนุญาตไม่สำเร็จ: ${
+            partialWarnings.push(
+              `อัปโหลดไฟล์ใบอนุญาตเรือไม่สำเร็จ: ${
                 uploadErr instanceof Error ? uploadErr.message : 'กรุณาแนบใหม่ในหน้าแก้ไข'
-              }`,
-              'warning'
+              }`
             );
-            await qc.invalidateQueries({ queryKey: QUERY_KEYS.vehicles });
-            await qc.invalidateQueries({ queryKey: QUERY_KEYS.schemaHealth });
-            onClose();
-            return;
           }
         } else if (isOther && licenseDocFile) {
           try {
@@ -778,21 +1003,46 @@ export function VehicleFormModal({
               license_doc_url: uploadRes.url,
             });
           } catch (uploadErr) {
-            showToast(
-              `บันทึกข้อมูล ${created.vehicle_code} แล้ว แต่อัปโหลดไฟล์ใบอนุญาตไม่สำเร็จ: ${
+            partialWarnings.push(
+              `อัปโหลดไฟล์ใบอนุญาตไม่สำเร็จ: ${
                 uploadErr instanceof Error ? uploadErr.message : 'กรุณาแนบใหม่ในหน้าแก้ไข'
-              }`,
-              'warning'
+              }`
             );
-            await qc.invalidateQueries({ queryKey: QUERY_KEYS.vehicles });
-            await qc.invalidateQueries({ queryKey: QUERY_KEYS.schemaHealth });
-            onClose();
-            return;
           }
         }
 
-        if (partialWarning) {
-          showToast(partialWarning, 'warning');
+        // Upload vehicle photo independently of vesselFile / licenseDocFile
+        if (photoFile) {
+          try {
+            const photoLabel = resolvePhotoFolderLabel(created.vehicle_code);
+            const photoUploadRes = await driveBridgeService.uploadFile({
+              bridgeUrl: driveBridgeUrl,
+              folderIdOrUrl: vehiclePhotoFolderId,
+              vehicleCode: created.vehicle_code,
+              vehicleLabel: photoLabel,
+              level1FolderLabel: photoLabel,
+              existingFolderId: null,
+              targetType: 'vehicle_photo',
+              file: photoFile,
+              maxFileMb,
+            });
+            await vehicleService.updateVehicleAttachment(created.id, {
+              photo_url: photoUploadRes.url,
+            });
+          } catch (photoErr) {
+            partialWarnings.push(
+              `อัปโหลดรูปยานพาหนะไม่สำเร็จ: ${
+                photoErr instanceof Error ? photoErr.message : 'กรุณาแนบใหม่ในหน้าแก้ไข'
+              }`
+            );
+          }
+        }
+
+        if (partialWarnings.length > 0) {
+          showToast(
+            `บันทึกข้อมูล ${created.vehicle_code} แล้ว แต่${partialWarnings.join(' · ')}`,
+            'warning'
+          );
         } else {
           showToast(`เพิ่มข้อมูลยานพาหนะ ${created.vehicle_code} เรียบร้อยแล้ว`, 'success');
         }
@@ -840,7 +1090,7 @@ export function VehicleFormModal({
         </>
       }
     >
-      <form id="vehicle-form-root" onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+      <form id="vehicle-form-root" onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-4">
         {isUnassignedAdmin && (
           <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
             <i className="fa-solid fa-triangle-exclamation mt-0.5" />
@@ -857,157 +1107,607 @@ export function VehicleFormModal({
           </div>
         )}
 
-        {/* Section 1: Identity & Type */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="bma-label">ประเภทยานพาหนะ *</label>
-            <Controller
-              name="vehicle_type_id"
-              control={control}
-              render={({ field }) => (
-                <select
-                  value={field.value || ''}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    const prevType = vehicleTypes.find((t) => t.id === field.value);
-                    const nextType = vehicleTypes.find((t) => t.id === nextId);
-                    field.onChange(nextId);
-                    const prevCat = prevType
-                      ? prevType.asset_category ?? (prevType.is_vessel ? 'VESSEL' : 'CAR')
-                      : null;
-                    const nextCat = nextType
-                      ? nextType.asset_category ?? (nextType.is_vessel ? 'VESSEL' : 'CAR')
-                      : null;
-                    if (
-                      prevType &&
-                      nextType &&
-                      (prevCat !== nextCat ||
-                        prevType.default_caretaker_position !== nextType.default_caretaker_position)
-                    ) {
-                      setValue('caretaker_personnel_id', null);
-                      setShowAllInOrg(false);
-                    }
-                  }}
-                  className="bma-input"
+        {/* 3-Tab Navigation Bar */}
+        <div
+          role="tablist"
+          aria-label="หมวดหมู่แบบฟอร์มยานพาหนะ"
+          className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 rounded-2xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-1.5"
+        >
+          {FORM_TABS.map((tab, idx) => {
+            const isActive = activeTab === tab.id;
+            const hasErr = tabHasError[tab.id];
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition ${
+                  isActive
+                    ? 'bg-[#6D28D9] text-white shadow-sm'
+                    : 'text-slate-600 dark:text-violet-200 hover:bg-violet-100/70 dark:hover:bg-[#3B2D66]/60'
+                }`}
+              >
+                <span
+                  className={`w-5 h-5 rounded-full text-[11px] font-extrabold inline-flex items-center justify-center shrink-0 ${
+                    isActive
+                      ? 'bg-white/20 text-white'
+                      : 'bg-violet-100 dark:bg-violet-900/50 text-[#6D28D9] dark:text-violet-300'
+                  }`}
                 >
-                  {vehicleTypes.map((vt) => (
-                    <option key={vt.id} value={vt.id}>
-                      {vt.name_th}
-                    </option>
-                  ))}
-                </select>
+                  {idx + 1}
+                </span>
+                <i className={`fa-solid ${tab.icon} text-[11px]`} />
+                <span className="truncate">{tab.label}</span>
+                {hasErr && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#251C42] shrink-0"
+                    title="มีข้อมูลที่ต้องแก้ไขในแท็บนี้"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* ================================================================= */}
+        {/* TAB 1: ข้อมูลหลักและทะเบียน (basic)                                 */}
+        {/* ================================================================= */}
+        <div
+          role="tabpanel"
+          data-tab-panel="basic"
+          className={activeTab === 'basic' ? 'space-y-4' : 'hidden'}
+        >
+          {/* Identity & Expiry */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="bma-label">ประเภทยานพาหนะ *</label>
+              <Controller
+                name="vehicle_type_id"
+                control={control}
+                render={({ field }) => (
+                  <select
+                    value={field.value || ''}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const prevType = vehicleTypes.find((t) => t.id === field.value);
+                      const nextType = vehicleTypes.find((t) => t.id === nextId);
+                      field.onChange(nextId);
+                      clearErrors('vehicle_type_id');
+                      const prevCat = prevType
+                        ? prevType.asset_category ?? (prevType.is_vessel ? 'VESSEL' : 'CAR')
+                        : null;
+                      const nextCat = nextType
+                        ? nextType.asset_category ?? (nextType.is_vessel ? 'VESSEL' : 'CAR')
+                        : null;
+                      if (
+                        prevType &&
+                        nextType &&
+                        (prevCat !== nextCat ||
+                          prevType.default_caretaker_position !== nextType.default_caretaker_position)
+                      ) {
+                        setValue('caretaker_personnel_id', null);
+                        setShowAllInOrg(false);
+                      }
+                    }}
+                    className="bma-input"
+                  >
+                    <option value="">-- กรุณาเลือกประเภทยานพาหนะ --</option>
+                    {vehicleTypes.map((vt) => (
+                      <option key={vt.id} value={vt.id}>
+                        {vt.name_th}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              />
+              {errors.vehicle_type_id && (
+                <p className="text-[11px] text-rose-600 mt-1">{errors.vehicle_type_id.message}</p>
               )}
-            />
-            {errors.vehicle_type_id && (
-              <p className="text-[11px] text-rose-600 mt-1">{errors.vehicle_type_id.message}</p>
-            )}
+            </div>
+
+            <div>
+              <label className="bma-label">วันสิ้นอายุภาษี / ใบอนุญาตล่าสุด (พ.ศ.) *</label>
+              <Controller
+                name="current_expiry_date"
+                control={control}
+                render={({ field }) => (
+                  <ThaiDatePicker
+                    value={field.value || ''}
+                    onChange={(iso) => {
+                      field.onChange(iso);
+                      clearErrors('current_expiry_date');
+                    }}
+                    showThaiPreview
+                    placeholder="วว/ดด/พ.ศ. เช่น 30/09/2569"
+                  />
+                )}
+              />
+              {errors.current_expiry_date && (
+                <p className="text-[11px] text-rose-600 mt-1">{errors.current_expiry_date.message}</p>
+              )}
+            </div>
           </div>
 
-          <div>
-            <label className="bma-label">วันสิ้นอายุภาษี / ใบอนุญาตล่าสุด (พ.ศ.) *</label>
+          {/* Dynamic Primary Fields: OTHER vs VESSEL vs CAR */}
+          {isOther ? (
+            <div className="rounded-2xl border border-[#D8C7F7] dark:border-[#4C3985] bg-[#FAF8FF] dark:bg-[#251C42]/70 p-4 space-y-4">
+              <p className="text-xs font-extrabold text-[#6D28D9] dark:text-violet-300 flex items-center gap-2">
+                <i className={`fa-solid ${selectedType?.icon_name || 'fa-anchor'}`} />
+                ข้อมูลเฉพาะ{selectedType?.name_th || 'เสาผูกเรือ / อื่นๆ'} และใบอนุญาต
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div>
+                  <label className="bma-label">ชื่อเสาผูกเรือ / ชื่อทรัพย์สิน *</label>
+                  <input
+                    {...register('asset_name')}
+                    placeholder="เช่น เสาผูกเรือท่าเรือสะพานพุทธ 1"
+                    className="bma-input"
+                  />
+                  {errors.asset_name && (
+                    <p className="text-[11px] text-rose-600 mt-1">{errors.asset_name.message}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="bma-label">เลขที่ใบอนุญาต</label>
+                  <input
+                    {...register('license_no')}
+                    placeholder="เช่น กท.สป.01/2569"
+                    className="bma-input"
+                  />
+                </div>
+                <div>
+                  <label className="bma-label">วันที่อนุญาต (พ.ศ.) · คำนวณ +1 ปีอัตโนมัติ</label>
+                  <Controller
+                    name="license_issue_date"
+                    control={control}
+                    render={({ field }) => (
+                      <ThaiDatePicker
+                        value={field.value || ''}
+                        onChange={(nextIso) => {
+                          field.onChange(nextIso);
+                          const autoExpiry = addOneYearIso(nextIso);
+                          if (autoExpiry) {
+                            setValue('current_expiry_date', autoExpiry, { shouldValidate: true });
+                          }
+                        }}
+                        showThaiPreview
+                        placeholder="วว/ดด/พ.ศ. เช่น 01/12/2569"
+                      />
+                    )}
+                  />
+                </div>
+              </div>
+            </div>
+          ) : isVessel ? (
+            <div className="rounded-2xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/50 dark:bg-sky-950/20 p-4 space-y-4">
+              <p className="text-xs font-extrabold text-sky-700 dark:text-sky-300 flex items-center gap-2">
+                <i className="fa-solid fa-ship" />
+                ข้อมูลเฉพาะเรือราชการ
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="bma-label">ชื่อเรือ *</label>
+                  <input
+                    {...register('vessel_name')}
+                    placeholder="เช่น เรือตรวจการณ์เทศกิจ 1"
+                    className="bma-input"
+                  />
+                  {errors.vessel_name && (
+                    <p className="text-[11px] text-rose-600 mt-1">{errors.vessel_name.message}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="bma-label">เลขที่ใบอนุญาตใช้เรือ</label>
+                  <input
+                    {...register('vessel_license_no')}
+                    placeholder="เช่น กท.1234/2569"
+                    className="bma-input"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42]/60 p-4 space-y-4">
+              <p className="text-xs font-extrabold text-[#6D28D9] dark:text-violet-300 flex items-center gap-2">
+                <i className="fa-solid fa-car-side" />
+                ข้อมูลทะเบียนและข้อมูลหลัก (รถราชการ)
+              </p>
+
+              <div>
+                <label className="bma-label">ประเภทการใช้รถ (สำหรับแบบ 1 และ แบบ 2) *</label>
+                <Controller
+                  name="vehicle_usage_type"
+                  control={control}
+                  render={({ field }) => {
+                    const currentVal = field.value || '';
+                    return (
+                      <div
+                        role="radiogroup"
+                        aria-label="ประเภทการใช้รถ (สำหรับแบบ 1 และ แบบ 2)"
+                        className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                      >
+                        <label
+                          className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 cursor-pointer transition text-xs ${
+                            currentVal === 'POSITION'
+                              ? 'border-[#6D28D9] bg-[#F3EEFF] dark:bg-violet-950/50 text-[#5B21B6] dark:text-violet-200 font-bold shadow-sm'
+                              : 'border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430] text-slate-700 dark:text-slate-300 hover:border-violet-300'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="vehicle_usage_type"
+                            value="POSITION"
+                            checked={currentVal === 'POSITION'}
+                            onChange={() => {
+                              field.onChange('POSITION');
+                              clearErrors('vehicle_usage_type');
+                            }}
+                            className="text-[#6D28D9] focus:ring-violet-500"
+                          />
+                          <span>รถประจำตำแหน่ง (แบบ 1)</span>
+                        </label>
+                        <label
+                          className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 cursor-pointer transition text-xs ${
+                            currentVal === 'CENTRAL'
+                              ? 'border-[#6D28D9] bg-[#F3EEFF] dark:bg-violet-950/50 text-[#5B21B6] dark:text-violet-200 font-bold shadow-sm'
+                              : 'border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430] text-slate-700 dark:text-slate-300 hover:border-violet-300'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="vehicle_usage_type"
+                            value="CENTRAL"
+                            checked={currentVal === 'CENTRAL'}
+                            onChange={() => {
+                              field.onChange('CENTRAL');
+                              clearErrors('vehicle_usage_type');
+                            }}
+                            className="text-[#6D28D9] focus:ring-violet-500"
+                          />
+                          <span>ส่วนกลาง/รถรับรอง (แบบ 2)</span>
+                        </label>
+                      </div>
+                    );
+                  }}
+                />
+                {errors.vehicle_usage_type && (
+                  <p className="text-[11px] text-rose-600 mt-1">{errors.vehicle_usage_type.message}</p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="bma-label">หมายเลขทะเบียนรถ *</label>
+                  <Controller
+                    name="license_plate"
+                    control={control}
+                    render={({ field }) => (
+                      <input
+                        value={field.value || ''}
+                        onChange={(e) => {
+                          field.onChange(e.target.value);
+                          clearErrors('license_plate');
+                        }}
+                        onBlur={(e) => {
+                          field.onBlur();
+                          const normalized = normalizeThaiLicensePlate(e.target.value);
+                          if (normalized !== field.value) {
+                            field.onChange(normalized);
+                          }
+                        }}
+                        placeholder="เช่น 1กก-8888, กก-8888, 70-1234"
+                        className="bma-input"
+                      />
+                    )}
+                  />
+                  {errors.license_plate && (
+                    <p className="text-[11px] text-rose-600 mt-1">{errors.license_plate.message}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="bma-label">จังหวัด *</label>
+                  <input
+                    {...register('province', {
+                      onChange: () => clearErrors('province'),
+                    })}
+                    list="vehicle-province-options"
+                    placeholder={settings.defaultProvince}
+                    className="bma-input"
+                  />
+                  <datalist id="vehicle-province-options">
+                    {Array.from(
+                      new Set([
+                        settings.defaultProvince,
+                        'กรุงเทพมหานคร',
+                        'นนทบุรี',
+                        'ปทุมธานี',
+                        'สมุทรปราการ',
+                        ...existingProvinces,
+                      ])
+                    )
+                      .sort()
+                      .map((prov) => (
+                        <option key={prov} value={prov} />
+                      ))}
+                  </datalist>
+                  {errors.province && (
+                    <p className="text-[11px] text-rose-600 mt-1">{errors.province.message}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="bma-label">ยี่ห้อ (Brand) *</label>
+                  <Controller
+                    name="brand"
+                    control={control}
+                    render={({ field }) => (
+                      <input
+                        value={field.value || ''}
+                        list="vehicle-brand-options"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          field.onChange(val);
+                          if (containsThaiText(val)) {
+                            setError('brand', {
+                              type: 'manual',
+                              message: 'กรุณากรอก ยี่ห้อ เป็นภาษาอังกฤษ',
+                            });
+                          } else {
+                            clearErrors('brand');
+                          }
+                        }}
+                        onBlur={(e) => {
+                          field.onBlur();
+                          const val = e.target.value;
+                          if (containsThaiText(val)) {
+                            setError('brand', {
+                              type: 'manual',
+                              message: 'กรุณากรอก ยี่ห้อ เป็นภาษาอังกฤษ',
+                            });
+                          } else if (val.trim()) {
+                            field.onChange(normalizeEnglishUpper(val));
+                            clearErrors('brand');
+                          }
+                        }}
+                        placeholder="เช่น TOYOTA, ISUZU, HONDA"
+                        className="bma-input uppercase"
+                      />
+                    )}
+                  />
+                  <datalist id="vehicle-brand-options">
+                    {existingBrands.map((b) => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
+                  {errors.brand && (
+                    <p className="text-[11px] text-rose-600 mt-1">{errors.brand.message}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="bma-label">รุ่น (Model) *</label>
+                  <Controller
+                    name="model"
+                    control={control}
+                    render={({ field }) => (
+                      <input
+                        value={field.value || ''}
+                        list="vehicle-model-options"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          field.onChange(val);
+                          if (containsThaiText(val)) {
+                            setError('model', {
+                              type: 'manual',
+                              message: 'กรุณากรอก รุ่น เป็นภาษาอังกฤษ',
+                            });
+                          } else {
+                            clearErrors('model');
+                          }
+                        }}
+                        onBlur={(e) => {
+                          field.onBlur();
+                          const val = e.target.value;
+                          if (containsThaiText(val)) {
+                            setError('model', {
+                              type: 'manual',
+                              message: 'กรุณากรอก รุ่น เป็นภาษาอังกฤษ',
+                            });
+                          } else if (val.trim()) {
+                            field.onChange(normalizeEnglishUpper(val));
+                            clearErrors('model');
+                          }
+                        }}
+                        placeholder="เช่น HILUX REVO, WAVE 125I"
+                        className="bma-input uppercase"
+                      />
+                    )}
+                  />
+                  <datalist id="vehicle-model-options">
+                    {existingModels.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                  {errors.model && (
+                    <p className="text-[11px] text-rose-600 mt-1">{errors.model.message}</p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Optional 25-digit Asset Code (available for all categories in Tab 1) */}
+          <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430]/60 p-4 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="bma-label mb-0">
+                หมายเลขครุภัณฑ์ (ไม่บังคับ · ตัวเลข 25 หลัก)
+              </label>
+              {assetCodeDigitsCount > 0 && (
+                <span
+                  className={`text-[11px] font-mono font-bold ${
+                    assetCodeDigitsCount === 25
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-amber-600 dark:text-amber-400'
+                  }`}
+                >
+                  {assetCodeDigitsCount}/25 หลัก
+                </span>
+              )}
+            </div>
             <Controller
-              name="current_expiry_date"
+              name="asset_code"
               control={control}
               render={({ field }) => (
-                <ThaiDatePicker
-                  value={field.value || ''}
-                  onChange={field.onChange}
-                  showThaiPreview
-                  placeholder="วว/ดด/พ.ศ. เช่น 30/09/2569"
+                <input
+                  value={formatAssetCodeDisplay(field.value)}
+                  inputMode="numeric"
+                  maxLength={28}
+                  onChange={(e) => {
+                    const digits = stripAssetCodeDigits(e.target.value);
+                    field.onChange(formatAssetCodeDisplay(digits));
+                    clearErrors('asset_code');
+                  }}
+                  onBlur={(e) => {
+                    field.onBlur();
+                    const val = e.target.value.trim();
+                    if (val && !isValidAssetCode(val)) {
+                      setError('asset_code', {
+                        type: 'manual',
+                        message:
+                          'หมายเลขครุภัณฑ์ต้องเป็นตัวเลขครบ 25 หลัก (รูปแบบ xxxx-xxxxxxxx-xxxxxxxx-xxxxx)',
+                      });
+                    } else {
+                      clearErrors('asset_code');
+                    }
+                  }}
+                  placeholder="xxxx-xxxxxxxx-xxxxxxxx-xxxxx (เช่น 2569-15100100-05011508-00001)"
+                  className="bma-input font-mono"
                 />
               )}
             />
-            {errors.current_expiry_date && (
-              <p className="text-[11px] text-rose-600 mt-1">{errors.current_expiry_date.message}</p>
+            {errors.asset_code && (
+              <p className="text-[11px] text-rose-600 mt-1">{errors.asset_code.message}</p>
             )}
           </div>
         </div>
 
-        {/* Dynamic Car vs Vessel vs OTHER Fields */}
-        {isOther ? (
-          <div className="rounded-2xl border border-[#D8C7F7] dark:border-[#4C3985] bg-[#FAF8FF] dark:bg-[#251C42]/70 p-4 space-y-4">
+        {/* ================================================================= */}
+        {/* TAB 2: รายละเอียดและรูปภาพ (specs)                                  */}
+        {/* ================================================================= */}
+        <div
+          role="tabpanel"
+          data-tab-panel="specs"
+          className={activeTab === 'specs' ? 'space-y-4' : 'hidden'}
+        >
+          {/* Technical Specs & Acquisition Date */}
+          <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42]/60 p-4 space-y-4">
             <p className="text-xs font-extrabold text-[#6D28D9] dark:text-violet-300 flex items-center gap-2">
-              <i className={`fa-solid ${selectedType?.icon_name || 'fa-anchor'}`} />
-              ข้อมูลเฉพาะ{selectedType?.name_th || 'เสาผูกเรือ / อื่นๆ'} และใบอนุญาต
+              <i className="fa-solid fa-sliders" />
+              {isCar ? 'รายละเอียดทางเทคนิคและวันที่ได้มา' : 'ข้อมูลการได้มา'}
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-              <div>
-                <label className="bma-label">ชื่อเสาผูกเรือ / ชื่อทรัพย์สิน *</label>
-                <input
-                  {...register('asset_name')}
-                  placeholder="เช่น เสาผูกเรือท่าเรือสะพานพุทธ 1"
-                  className="bma-input"
-                />
-              </div>
-              <div>
-                <label className="bma-label">เลขที่ใบอนุญาต</label>
-                <input
-                  {...register('license_no')}
-                  placeholder="เช่น กท.สป.01/2569"
-                  className="bma-input"
-                />
-              </div>
-              <div>
-                <label className="bma-label">วันที่อนุญาต (พ.ศ.) · คำนวณ +1 ปีอัตโนมัติ</label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {isCar && (
+                <>
+                  <div>
+                    <label className="bma-label">ปีที่จดทะเบียน (พ.ศ. / ค.ศ.)</label>
+                    <input
+                      {...register('model_year')}
+                      type="number"
+                      placeholder="เช่น 2566"
+                      className="bma-input"
+                    />
+                    {errors.model_year && (
+                      <p className="text-[11px] text-rose-600 mt-1">{errors.model_year.message}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="bma-label">ความจุกระบอกสูบ (CC)</label>
+                    <input
+                      {...register('engine_cc')}
+                      type="number"
+                      placeholder="เช่น 2400"
+                      className="bma-input"
+                    />
+                    {errors.engine_cc && (
+                      <p className="text-[11px] text-rose-600 mt-1">{errors.engine_cc.message}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="bma-label">ราคา (บาท)</label>
+                    <input
+                      {...register('price')}
+                      type="number"
+                      step="0.01"
+                      placeholder="เช่น 850000"
+                      className="bma-input"
+                    />
+                    {errors.price && (
+                      <p className="text-[11px] text-rose-600 mt-1">{errors.price.message}</p>
+                    )}
+                  </div>
+                </>
+              )}
+
+              <div className={isCar ? '' : 'sm:col-span-2'}>
+                <label className="bma-label">วันที่ได้มา (พ.ศ.)</label>
                 <Controller
-                  name="license_issue_date"
+                  name="acquisition_date"
                   control={control}
                   render={({ field }) => (
-                    <ThaiDatePicker
-                      value={field.value || ''}
-                      onChange={(nextIso) => {
-                        field.onChange(nextIso);
-                        const autoExpiry = addOneYearIso(nextIso);
-                        if (autoExpiry) {
-                          setValue('current_expiry_date', autoExpiry, { shouldValidate: true });
-                        }
-                      }}
-                      showThaiPreview
-                      placeholder="วว/ดด/พ.ศ. เช่น 01/12/2569"
-                    />
+                    <ThaiDatePicker value={field.value || ''} onChange={field.onChange} />
                   )}
                 />
               </div>
             </div>
+          </div>
 
-            {/* Document Upload targeting activity_folder_id */}
-            <div className="space-y-2">
-              <label className="bma-label">
-                แนบไฟล์หลักฐานใบอนุญาต (PDF / JPG / PNG สูงสุด {maxFileMb} MB)
-              </label>
-              {canUploadOtherDocFile ? (
-                <div className="space-y-2">
-                  <input
-                    ref={licenseDocInputRef}
-                    type="file"
-                    accept="application/pdf,image/jpeg,image/png"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0] ?? null;
-                      if (f) {
-                        const check = validateAttachmentFile(f, maxFileMb);
-                        if (!check.valid) {
-                          setFormError(check.error || 'ไฟล์ไม่ถูกต้อง');
-                          e.target.value = '';
-                          setLicenseDocFile(null);
-                          return;
-                        }
+          {/* Vehicle Photo Upload (Google Drive — Optional) */}
+          <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430]/60 p-4 space-y-3">
+            <p className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+              <i className="fa-solid fa-camera text-[#6D28D9] dark:text-violet-300" />
+              รูปยานพาหนะ (Google Drive — ไม่บังคับ · JPG / PNG สูงสุด {maxFileMb} MB)
+            </p>
+
+            {canUploadVehiclePhoto ? (
+              <div className="space-y-2.5">
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null;
+                    if (f) {
+                      const check = validateImageFile(f, maxFileMb);
+                      if (!check.valid) {
+                        setFormError(check.error || 'ไฟล์รูปภาพไม่ถูกต้อง');
+                        e.target.value = '';
+                        setPhotoFile(null);
+                        return;
                       }
-                      setLicenseDocFile(f);
-                    }}
-                    className="bma-input text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-[#6D28D9] file:text-white file:text-xs file:font-bold"
-                  />
-                  {licenseDocFile && (
-                    <div className="flex items-center justify-between gap-2 rounded-xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] px-3 py-2 text-xs">
+                    }
+                    setFormError(null);
+                    setPhotoFile(f);
+                  }}
+                  className="bma-input text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-[#6D28D9] file:text-white file:text-xs file:font-bold"
+                />
+
+                {photoFile && photoPreviewUrl && (
+                  <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-semibold text-[#6D28D9] dark:text-violet-300 truncate">
-                        <i className="fa-solid fa-file-arrow-up mr-1.5" />
-                        ไฟล์ใหม่ที่เลือก: {licenseDocFile.name}
+                        <i className="fa-solid fa-image mr-1.5" />
+                        รูปใหม่ที่เลือก: {photoFile.name}
                       </span>
                       <button
                         type="button"
                         onClick={() => {
-                          setLicenseDocFile(null);
-                          if (licenseDocInputRef.current) licenseDocInputRef.current.value = '';
+                          setPhotoFile(null);
+                          if (photoInputRef.current) photoInputRef.current.value = '';
                         }}
                         className="text-rose-600 dark:text-rose-400 hover:underline font-bold shrink-0"
                       >
@@ -1015,243 +1715,65 @@ export function VehicleFormModal({
                         นำออก
                       </button>
                     </div>
-                  )}
-                </div>
-              ) : (
-                <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
-                  <i className="fa-solid fa-circle-info mr-1.5" />
-                  ยังไม่ได้ตั้งค่าลิงก์ GAS Web App และโฟลเดอร์เก็บไฟล์หลักฐานต่อภาษี / ซ่อมบำรุง (<code>activity_folder_id</code>) ในแท็บ{' '}
-                  <strong>ตั้งค่าระบบ → Google Drive Bridge</strong> (สามารถบันทึกข้อมูลได้โดยยังไม่แนบไฟล์)
-                </div>
-              )}
-              {existingLicenseDocUrl && !licenseDocFile && (
-                <div className="flex items-center justify-between gap-2 rounded-xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] px-3 py-2 text-xs">
+                    <div className="rounded-lg bg-white dark:bg-[#1B1430] p-2 flex items-center justify-center">
+                      <img
+                        src={photoPreviewUrl}
+                        alt="ตัวอย่างรูปยานพาหนะ"
+                        className="max-h-56 w-auto max-w-full rounded-lg object-contain"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                <i className="fa-solid fa-circle-info mr-1.5" />
+                ยังไม่ได้ตั้งค่าลิงก์ GAS Web App และโฟลเดอร์เก็บรูปยานพาหนะ (<code>vehicle_photo_folder_id</code>) ในแท็บ{' '}
+                <strong>ตั้งค่าระบบ → Google Drive Bridge</strong> (สามารถบันทึกข้อมูลได้โดยไม่ต้องอัปโหลดรูปภาพ)
+              </div>
+            )}
+
+            {/* Existing saved photo preview + remove button (works even if Drive Bridge is not configured) */}
+            {existingPhotoUrl && !photoFile && (
+              <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <a
-                    href={existingLicenseDocUrl}
+                    href={existingPhotoUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 font-bold text-[#6D28D9] dark:text-violet-300 hover:underline"
                   >
-                    <i className="fa-solid fa-paperclip" />
-                    เปิดดูไฟล์ใบอนุญาตเดิมที่แนบไว้
+                    <i className="fa-solid fa-up-right-from-square" />
+                    เปิดรูปเต็มใน Google Drive
                   </a>
                   <button
                     type="button"
-                    onClick={() => setExistingLicenseDocUrl(null)}
+                    onClick={() => setExistingPhotoUrl(null)}
                     className="text-rose-600 dark:text-rose-400 hover:underline font-bold shrink-0"
                   >
                     <i className="fa-solid fa-trash-can mr-1" />
-                    ลบไฟล์แนบ
+                    ลบรูปยานพาหนะ
                   </button>
                 </div>
-              )}
-            </div>
-
-            {/* Linked Vessels Repeater */}
-            <div className="pt-3 border-t border-[#E4DCF5] dark:border-[#3B2D66] space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
-                  <i className="fa-solid fa-ship text-[#6D28D9] dark:text-violet-300" />
-                  รายการเรือที่ผูก — เพิ่มได้หลายรายการ ({linkedVessels.length} ลำ)
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setLinkedVessels((prev) => [...prev, createEmptyLinkedVessel(prev.length)])
-                  }
-                  className="bma-btn-outline text-xs py-1 px-2.5 border-violet-400/50 text-[#6D28D9] dark:text-violet-300"
-                >
-                  <i className="fa-solid fa-plus" />
-                  <span>เพิ่มเรือที่ผูก</span>
-                </button>
+                {existingPhotoThumbUrl && (
+                  <div className="rounded-lg bg-white dark:bg-[#1B1430] p-2 flex items-center justify-center">
+                    <img
+                      src={existingPhotoThumbUrl}
+                      alt={editingVehicle?.vehicle_label || 'รูปยานพาหนะ'}
+                      className="max-h-56 w-auto max-w-full rounded-lg object-contain"
+                    />
+                  </div>
+                )}
               </div>
-
-              {linkedVessels.length === 0 ? (
-                <p className="text-xs text-slate-400 text-center py-3 rounded-xl border border-dashed border-[#D8C7F7] dark:border-[#4C3985]">
-                  ยังไม่มีเรือที่ผูก — กดปุ่ม &ldquo;เพิ่มเรือที่ผูก&rdquo; เพื่อเลือกเรือจากระบบหรือกรอกชื่อเรือเอง
-                </p>
-              ) : (
-                <div className="space-y-2.5">
-                  {linkedVessels.map((row, idx) => (
-                    <div
-                      key={row.key}
-                      className="rounded-xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-3 space-y-2.5"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="w-5 h-5 rounded-full bg-[#F3EEFF] dark:bg-violet-900/50 text-[#6D28D9] dark:text-violet-300 text-[11px] font-extrabold inline-flex items-center justify-center">
-                            {idx + 1}
-                          </span>
-                          <div className="inline-flex rounded-lg bg-[#FAF8FF] dark:bg-[#251C42] p-0.5 border border-[#E4DCF5] dark:border-[#3B2D66] text-[11px]">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setLinkedVessels((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx ? { ...item, mode: 'system' } : item
-                                  )
-                                )
-                              }
-                              className={`px-2 py-0.5 rounded-md font-bold transition ${
-                                row.mode === 'system'
-                                  ? 'bg-[#6D28D9] text-white'
-                                  : 'text-slate-600 dark:text-slate-300'
-                              }`}
-                            >
-                              เลือกเรือในระบบ
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setLinkedVessels((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx ? { ...item, mode: 'manual', vessel_vehicle_id: '' } : item
-                                  )
-                                )
-                              }
-                              className={`px-2 py-0.5 rounded-md font-bold transition ${
-                                row.mode === 'manual'
-                                  ? 'bg-[#6D28D9] text-white'
-                                  : 'text-slate-600 dark:text-slate-300'
-                              }`}
-                            >
-                              กรอกชื่อเรือเอง
-                            </button>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setLinkedVessels((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          aria-label={`ลบเรือที่ผูกแถวที่ ${idx + 1}`}
-                          className="w-7 h-7 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center text-xs"
-                        >
-                          <i className="fa-solid fa-trash-can" />
-                        </button>
-                      </div>
-
-                      {row.mode === 'system' ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <select
-                            aria-label={`เลือกเรือในระบบแถวที่ ${idx + 1}`}
-                            value={row.vessel_vehicle_id}
-                            onChange={(e) =>
-                              setLinkedVessels((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, vessel_vehicle_id: e.target.value } : item
-                                )
-                              )
-                            }
-                            className="bma-input text-xs"
-                          >
-                            <option value="">-- เลือกเรือราชการในระบบ --</option>
-                            {row.vessel_vehicle_id &&
-                              !systemVesselOptions.some((v) => v.id === row.vessel_vehicle_id) && (
-                                <option value={row.vessel_vehicle_id}>
-                                  {row.fallbackLabel || row.vessel_vehicle_id}
-                                </option>
-                              )}
-                            {systemVesselOptions.map((v) => (
-                              <option key={v.id} value={v.id}>
-                                {v.vessel_name || v.vehicle_label}
-                                {v.vessel_license_no ? ` (${v.vessel_license_no})` : ''}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="text"
-                            value={row.note}
-                            onChange={(e) =>
-                              setLinkedVessels((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, note: e.target.value } : item
-                                )
-                              )
-                            }
-                            placeholder="หมายเหตุ (ถ้ามี เช่น จอดประจำฝั่งเหนือ)"
-                            className="bma-input text-xs"
-                          />
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                          <input
-                            type="text"
-                            value={row.vessel_name_manual}
-                            onChange={(e) =>
-                              setLinkedVessels((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, vessel_name_manual: e.target.value } : item
-                                )
-                              )
-                            }
-                            placeholder="ชื่อเรือ *"
-                            className="bma-input text-xs"
-                          />
-                          <input
-                            type="text"
-                            value={row.vessel_license_no_manual}
-                            onChange={(e) =>
-                              setLinkedVessels((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
-                                    ? { ...item, vessel_license_no_manual: e.target.value }
-                                    : item
-                                )
-                              )
-                            }
-                            placeholder="เลขที่ใบอนุญาตเรือ"
-                            className="bma-input text-xs"
-                          />
-                          <input
-                            type="text"
-                            value={row.note}
-                            onChange={(e) =>
-                              setLinkedVessels((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, note: e.target.value } : item
-                                )
-                              )
-                            }
-                            placeholder="หมายเหตุ (ถ้ามี)"
-                            className="bma-input text-xs"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            )}
           </div>
-        ) : isVessel ? (
-          <div className="rounded-2xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/50 dark:bg-sky-950/20 p-4 space-y-4">
-            <p className="text-xs font-extrabold text-sky-700 dark:text-sky-300 flex items-center gap-2">
-              <i className="fa-solid fa-ship" />
-              ข้อมูลเฉพาะเรือราชการ
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="bma-label">ชื่อเรือ *</label>
-                <input
-                  {...register('vessel_name')}
-                  placeholder="เช่น เรือตรวจการณ์เทศกิจ 1"
-                  className="bma-input"
-                />
-              </div>
-              <div>
-                <label className="bma-label">เลขที่ใบอนุญาตใช้เรือ</label>
-                <input
-                  {...register('vessel_license_no')}
-                  placeholder="เช่น กท.1234/2569"
-                  className="bma-input"
-                />
-              </div>
-            </div>
 
-            <div>
-              <label className="bma-label">แนบไฟล์ใบอนุญาตใช้เรือ (PDF / JPG / PNG สูงสุด {maxFileMb} MB)</label>
+          {/* VESSEL License File Upload */}
+          {isVessel && (
+            <div className="rounded-2xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/50 dark:bg-sky-950/20 p-4 space-y-2">
+              <label className="bma-label">
+                แนบไฟล์ใบอนุญาตใช้เรือ (PDF / JPG / PNG สูงสุด {maxFileMb} MB)
+              </label>
               {canUploadVesselFile ? (
                 <div className="space-y-1.5">
                   <input
@@ -1292,417 +1814,568 @@ export function VehicleFormModal({
                 </div>
               )}
             </div>
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42]/60 p-4 space-y-4">
-            <p className="text-xs font-extrabold text-[#6D28D9] dark:text-violet-300 flex items-center gap-2">
-              <i className="fa-solid fa-car-side" />
-              ข้อมูลทะเบียนและรายละเอียดทางเทคนิค (รถราชการ)
-            </p>
+          )}
 
-            <div>
-              <label className="bma-label">ประเภทการใช้รถ (สำหรับแบบ 1 และ แบบ 2)</label>
-              <Controller
-                name="vehicle_usage_type"
-                control={control}
-                render={({ field }) => {
-                  const currentVal = field.value === 'POSITION' ? 'POSITION' : 'CENTRAL';
-                  return (
-                    <div
-                      role="radiogroup"
-                      aria-label="ประเภทการใช้รถ (สำหรับแบบ 1 และ แบบ 2)"
-                      className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
-                    >
-                      <label
-                        className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 cursor-pointer transition text-xs ${
-                          currentVal === 'POSITION'
-                            ? 'border-[#6D28D9] bg-[#F3EEFF] dark:bg-violet-950/50 text-[#5B21B6] dark:text-violet-200 font-bold shadow-sm'
-                            : 'border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430] text-slate-700 dark:text-slate-300 hover:border-violet-300'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="vehicle_usage_type"
-                          value="POSITION"
-                          checked={currentVal === 'POSITION'}
-                          onChange={() => field.onChange('POSITION')}
-                          className="text-[#6D28D9] focus:ring-violet-500"
-                        />
-                        <span>รถประจำตำแหน่ง (แบบ 1)</span>
-                      </label>
-                      <label
-                        className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 cursor-pointer transition text-xs ${
-                          currentVal === 'CENTRAL'
-                            ? 'border-[#6D28D9] bg-[#F3EEFF] dark:bg-violet-950/50 text-[#5B21B6] dark:text-violet-200 font-bold shadow-sm'
-                            : 'border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430] text-slate-700 dark:text-slate-300 hover:border-violet-300'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="vehicle_usage_type"
-                          value="CENTRAL"
-                          checked={currentVal === 'CENTRAL'}
-                          onChange={() => field.onChange('CENTRAL')}
-                          className="text-[#6D28D9] focus:ring-violet-500"
-                        />
-                        <span>ส่วนกลาง/รถรับรอง (แบบ 2)</span>
-                      </label>
-                    </div>
-                  );
-                }}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              <div>
-                <label className="bma-label">หมายเลขทะเบียนรถ *</label>
-                <input
-                  {...register('license_plate')}
-                  placeholder="เช่น 1กข 1234"
-                  className="bma-input"
-                />
-              </div>
-              <div>
-                <label className="bma-label">จังหวัด</label>
-                <input
-                  {...register('province')}
-                  list="vehicle-province-options"
-                  placeholder={settings.defaultProvince}
-                  className="bma-input"
-                />
-                <datalist id="vehicle-province-options">
-                  {Array.from(
-                    new Set([
-                      settings.defaultProvince,
-                      'กรุงเทพมหานคร',
-                      'นนทบุรี',
-                      'ปทุมธานี',
-                      'สมุทรปราการ',
-                      ...existingProvinces,
-                    ])
-                  )
-                    .sort()
-                    .map((prov) => (
-                      <option key={prov} value={prov} />
-                    ))}
-                </datalist>
-              </div>
-              <div>
-                <label className="bma-label">ยี่ห้อ (Brand)</label>
-                <input {...register('brand')} placeholder="เช่น Toyota, Isuzu, Honda" className="bma-input" />
-              </div>
-              <div>
-                <label className="bma-label">รุ่น (Model)</label>
-                <input {...register('model')} placeholder="เช่น Hilux Revo, Wave 125i" className="bma-input" />
-              </div>
-              <div>
-                <label className="bma-label">ปีที่จดทะเบียน (พ.ศ. / ค.ศ.)</label>
-                <input {...register('model_year')} type="number" placeholder="เช่น 2566" className="bma-input" />
-              </div>
-              <div>
-                <label className="bma-label">ความจุกระบอกสูบ (CC)</label>
-                <input {...register('engine_cc')} type="number" placeholder="เช่น 2400" className="bma-input" />
-              </div>
-              <div>
-                <label className="bma-label">ราคา (บาท)</label>
-                <input {...register('price')} type="number" step="0.01" placeholder="เช่น 850000" className="bma-input" />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="bma-label">วันที่ได้มา (พ.ศ.)</label>
-                <Controller
-                  name="acquisition_date"
-                  control={control}
-                  render={({ field }) => (
-                    <ThaiDatePicker value={field.value || ''} onChange={field.onChange} />
-                  )}
-                />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Section 2: Organization Hierarchy & Smart Caretaker */}
-        <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] p-4 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
-              <i className="fa-solid fa-sitemap text-[#6D28D9] dark:text-violet-300" />
-              สังกัดหน่วยงาน และผู้ดูแลยานพาหนะ (Portal SSO Directory)
-            </p>
-            {loadingOrgUnits && <span className="text-[11px] text-slate-400">กำลังโหลดโครงสร้างหน่วยงาน...</span>}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <div>
-              <label className="bma-label">
-                สำนักงาน / กอง (Lv2)
-                {isOfficeLocked && <i className="fa-solid fa-lock text-[10px] ml-1.5 text-amber-500" title="ล็อกตามขอบเขตสิทธิ์" />}
-              </label>
-              <Controller
-                name="office_id"
-                control={control}
-                render={({ field }) => {
-                  const val = field.value || '';
-                  const missingSelected = Boolean(val && !offices.some((o) => o.id === val));
-                  return (
-                    <select
-                      aria-label="สำนักงาน (Lv2)"
-                      value={val}
-                      disabled={isOfficeLocked}
+          {/* OTHER License Document Upload + Linked Vessels Repeater */}
+          {isOther && (
+            <div className="rounded-2xl border border-[#D8C7F7] dark:border-[#4C3985] bg-[#FAF8FF] dark:bg-[#251C42]/70 p-4 space-y-4">
+              {/* Document Upload targeting activity_folder_id */}
+              <div className="space-y-2">
+                <label className="bma-label">
+                  แนบไฟล์หลักฐานใบอนุญาต (PDF / JPG / PNG สูงสุด {maxFileMb} MB)
+                </label>
+                {canUploadOtherDocFile ? (
+                  <div className="space-y-2">
+                    <input
+                      ref={licenseDocInputRef}
+                      type="file"
+                      accept="application/pdf,image/jpeg,image/png"
                       onChange={(e) => {
-                        field.onChange(e.target.value);
-                        setValue('department_id', '');
-                        setValue('division_id', '');
-                        setValue('caretaker_personnel_id', null);
-                      }}
-                      className="bma-input"
-                    >
-                      {!isOfficeLocked && <option value="">-- เลือกสำนักงาน --</option>}
-                      {missingSelected && (
-                        <option value={val}>
-                          {editingVehicle?.office_id === val
-                            ? editingVehicle.office_name || val
-                            : user?.admin_scope?.org_unit_name || val}
-                        </option>
-                      )}
-                      {offices.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.name_th}
-                        </option>
-                      ))}
-                    </select>
-                  );
-                }}
-              />
-            </div>
-
-            <div>
-              <label className="bma-label">
-                ฝ่าย / ส่วน (Lv3)
-                {isDeptLocked && <i className="fa-solid fa-lock text-[10px] ml-1.5 text-amber-500" title="ล็อกตามขอบเขตสิทธิ์" />}
-              </label>
-              <Controller
-                name="department_id"
-                control={control}
-                render={({ field }) => {
-                  const val = field.value || '';
-                  const missingSelected = Boolean(val && !departments.some((d) => d.id === val));
-                  return (
-                    <select
-                      aria-label="ฝ่าย / ส่วน (Lv3)"
-                      value={val}
-                      disabled={isDeptLocked}
-                      onChange={(e) => {
-                        const nextDeptId = e.target.value;
-                        field.onChange(nextDeptId);
-                        if (nextDeptId && !watchedOfficeId) {
-                          const deptNode = orgUnits.find((u) => u.id === nextDeptId);
-                          if (deptNode?.parent_id) {
-                            setValue('office_id', deptNode.parent_id);
+                        const f = e.target.files?.[0] ?? null;
+                        if (f) {
+                          const check = validateAttachmentFile(f, maxFileMb);
+                          if (!check.valid) {
+                            setFormError(check.error || 'ไฟล์ไม่ถูกต้อง');
+                            e.target.value = '';
+                            setLicenseDocFile(null);
+                            return;
                           }
                         }
-                        setValue('division_id', '');
-                        setValue('caretaker_personnel_id', null);
+                        setLicenseDocFile(f);
                       }}
-                      className="bma-input"
+                      className="bma-input text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-[#6D28D9] file:text-white file:text-xs file:font-bold"
+                    />
+                    {licenseDocFile && (
+                      <div className="flex items-center justify-between gap-2 rounded-xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] px-3 py-2 text-xs">
+                        <span className="font-semibold text-[#6D28D9] dark:text-violet-300 truncate">
+                          <i className="fa-solid fa-file-arrow-up mr-1.5" />
+                          ไฟล์ใหม่ที่เลือก: {licenseDocFile.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLicenseDocFile(null);
+                            if (licenseDocInputRef.current) licenseDocInputRef.current.value = '';
+                          }}
+                          className="text-rose-600 dark:text-rose-400 hover:underline font-bold shrink-0"
+                        >
+                          <i className="fa-solid fa-xmark mr-1" />
+                          นำออก
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                    <i className="fa-solid fa-circle-info mr-1.5" />
+                    ยังไม่ได้ตั้งค่าลิงก์ GAS Web App และโฟลเดอร์เก็บไฟล์หลักฐานต่อภาษี / ซ่อมบำรุง (<code>activity_folder_id</code>) ในแท็บ{' '}
+                    <strong>ตั้งค่าระบบ → Google Drive Bridge</strong> (สามารถบันทึกข้อมูลได้โดยยังไม่แนบไฟล์)
+                  </div>
+                )}
+                {existingLicenseDocUrl && !licenseDocFile && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] px-3 py-2 text-xs">
+                    <a
+                      href={existingLicenseDocUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 font-bold text-[#6D28D9] dark:text-violet-300 hover:underline"
                     >
-                      {!isDeptLocked && <option value="">-- เลือกฝ่าย / ส่วน --</option>}
-                      {missingSelected && (
-                        <option value={val}>
-                          {editingVehicle?.department_id === val
-                            ? editingVehicle.department_name || val
-                            : user?.admin_scope?.org_unit_name || val}
-                        </option>
-                      )}
-                      {departments.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name_th}
-                        </option>
-                      ))}
-                    </select>
-                  );
-                }}
-              />
-            </div>
-
-            <div>
-              <label className="bma-label">กลุ่มงาน (Lv4 - ถ้ามี)</label>
-              <Controller
-                name="division_id"
-                control={control}
-                render={({ field }) => {
-                  const val = field.value || '';
-                  const missingSelected = Boolean(val && !divisions.some((div) => div.id === val));
-                  return (
-                    <select
-                      aria-label="กลุ่มงาน (Lv4 - ถ้ามี)"
-                      value={val}
-                      onChange={(e) => field.onChange(e.target.value)}
-                      className="bma-input"
-                      disabled={divisions.length === 0 && !missingSelected}
+                      <i className="fa-solid fa-paperclip" />
+                      เปิดดูไฟล์ใบอนุญาตเดิมที่แนบไว้
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setExistingLicenseDocUrl(null)}
+                      className="text-rose-600 dark:text-rose-400 hover:underline font-bold shrink-0"
                     >
-                      <option value="">-- ไม่ระบุ --</option>
-                      {missingSelected && (
-                        <option value={val}>
-                          {editingVehicle?.division_id === val
-                            ? editingVehicle.division_name || val
-                            : val}
-                        </option>
-                      )}
-                      {divisions.map((div) => (
-                        <option key={div.id} value={div.id}>
-                          {div.name_th}
-                        </option>
-                      ))}
-                    </select>
-                  );
-                }}
-              />
-            </div>
-          </div>
+                      <i className="fa-solid fa-trash-can mr-1" />
+                      ลบไฟล์แนบ
+                    </button>
+                  </div>
+                )}
+              </div>
 
-          <div className="pt-2 border-t border-[#E4DCF5] dark:border-[#3B2D66] space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label
-                className={`inline-flex items-center gap-2.5 select-none ${
-                  canSelectCaretaker ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={useCaretaker}
-                  disabled={!canSelectCaretaker}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setUseCaretaker(checked);
-                    if (!checked) {
-                      setValue('caretaker_personnel_id', null);
-                      setShowAllInOrg(false);
+              {/* Linked Vessels Repeater */}
+              <div className="pt-3 border-t border-[#E4DCF5] dark:border-[#3B2D66] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                    <i className="fa-solid fa-ship text-[#6D28D9] dark:text-violet-300" />
+                    รายการเรือที่ผูก — เพิ่มได้หลายรายการ ({linkedVessels.length} ลำ)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLinkedVessels((prev) => [...prev, createEmptyLinkedVessel(prev.length)])
                     }
-                  }}
-                  className="rounded border-violet-300 text-[#6D28D9] focus:ring-violet-500 w-4 h-4"
-                />
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                  ระบุตัวบุคคลผู้ดูแลยานพาหนะ (Smart Caretaker Filter)
-                </span>
-              </label>
+                    className="bma-btn-outline text-xs py-1 px-2.5 border-violet-400/50 text-[#6D28D9] dark:text-violet-300"
+                  >
+                    <i className="fa-solid fa-plus" />
+                    <span>เพิ่มเรือที่ผูก</span>
+                  </button>
+                </div>
 
-              {!canSelectCaretaker && (
-                <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
-                  กรุณาเลือก ฝ่าย / ส่วน (Lv3) ก่อนระบุผู้ดูแล
-                </span>
-              )}
-            </div>
+                {linkedVessels.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-3 rounded-xl border border-dashed border-[#D8C7F7] dark:border-[#4C3985]">
+                    ยังไม่มีเรือที่ผูก — กดปุ่ม &ldquo;เพิ่มเรือที่ผูก&rdquo; เพื่อเลือกเรือจากระบบหรือกรอกชื่อเรือเอง
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {linkedVessels.map((row, idx) => (
+                      <div
+                        key={row.key}
+                        className="rounded-xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-3 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="w-5 h-5 rounded-full bg-[#F3EEFF] dark:bg-violet-900/50 text-[#6D28D9] dark:text-violet-300 text-[11px] font-extrabold inline-flex items-center justify-center">
+                              {idx + 1}
+                            </span>
+                            <div className="inline-flex rounded-lg bg-[#FAF8FF] dark:bg-[#251C42] p-0.5 border border-[#E4DCF5] dark:border-[#3B2D66] text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLinkedVessels((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, mode: 'system' } : item
+                                    )
+                                  )
+                                }
+                                className={`px-2 py-0.5 rounded-md font-bold transition ${
+                                  row.mode === 'system'
+                                    ? 'bg-[#6D28D9] text-white'
+                                    : 'text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                เลือกเรือในระบบ
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLinkedVessels((prev) =>
+                                    prev.map((item, i) =>
+                                      i === idx ? { ...item, mode: 'manual', vessel_vehicle_id: '' } : item
+                                    )
+                                  )
+                                }
+                                className={`px-2 py-0.5 rounded-md font-bold transition ${
+                                  row.mode === 'manual'
+                                    ? 'bg-[#6D28D9] text-white'
+                                    : 'text-slate-600 dark:text-slate-300'
+                                }`}
+                              >
+                                กรอกชื่อเรือเอง
+                              </button>
+                            </div>
+                          </div>
 
-            {useCaretaker && canSelectCaretaker && (
-              <Controller
-                name="caretaker_personnel_id"
-                control={control}
-                render={({ field }) => (
-                  <SmartCaretakerCombobox
-                    personnel={caretakerCandidates}
-                    value={field.value ?? null}
-                    onChange={field.onChange}
-                    officeId={caretakerQueryOfficeId}
-                    departmentId={caretakerQueryDeptId}
-                    defaultPosition={selectedType?.default_caretaker_position}
-                    showAllInOrg={showAllInOrg}
-                    onToggleShowAll={setShowAllInOrg}
-                    loading={loadingPersonnel}
-                    errorMessage={caretakerError instanceof Error ? caretakerError.message : null}
-                    onRetry={() => void refetchCaretakers()}
-                    fallbackLabel={editingCaretakerFallback}
-                    selectedOrgName={selectedOrgLabel}
-                  />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLinkedVessels((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label={`ลบเรือที่ผูกแถวที่ ${idx + 1}`}
+                            className="w-7 h-7 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center text-xs"
+                          >
+                            <i className="fa-solid fa-trash-can" />
+                          </button>
+                        </div>
+
+                        {row.mode === 'system' ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <select
+                              aria-label={`เลือกเรือในระบบแถวที่ ${idx + 1}`}
+                              value={row.vessel_vehicle_id}
+                              onChange={(e) =>
+                                setLinkedVessels((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, vessel_vehicle_id: e.target.value } : item
+                                  )
+                                )
+                              }
+                              className="bma-input text-xs"
+                            >
+                              <option value="">-- เลือกเรือราชการในระบบ --</option>
+                              {row.vessel_vehicle_id &&
+                                !systemVesselOptions.some((v) => v.id === row.vessel_vehicle_id) && (
+                                  <option value={row.vessel_vehicle_id}>
+                                    {row.fallbackLabel || row.vessel_vehicle_id}
+                                  </option>
+                                )}
+                              {systemVesselOptions.map((v) => (
+                                <option key={v.id} value={v.id}>
+                                  {v.vessel_name || v.vehicle_label}
+                                  {v.vessel_license_no ? ` (${v.vessel_license_no})` : ''}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              type="text"
+                              value={row.note}
+                              onChange={(e) =>
+                                setLinkedVessels((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, note: e.target.value } : item
+                                  )
+                                )
+                              }
+                              placeholder="หมายเหตุ (ถ้ามี เช่น จอดประจำฝั่งเหนือ)"
+                              className="bma-input text-xs"
+                            />
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <input
+                              type="text"
+                              value={row.vessel_name_manual}
+                              onChange={(e) =>
+                                setLinkedVessels((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, vessel_name_manual: e.target.value } : item
+                                  )
+                                )
+                              }
+                              placeholder="ชื่อเรือ *"
+                              className="bma-input text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={row.vessel_license_no_manual}
+                              onChange={(e) =>
+                                setLinkedVessels((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx
+                                      ? { ...item, vessel_license_no_manual: e.target.value }
+                                      : item
+                                  )
+                                )
+                              }
+                              placeholder="เลขที่ใบอนุญาตเรือ"
+                              className="bma-input text-xs"
+                            />
+                            <input
+                              type="text"
+                              value={row.note}
+                              onChange={(e) =>
+                                setLinkedVessels((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, note: e.target.value } : item
+                                  )
+                                )
+                              }
+                              placeholder="หมายเหตุ (ถ้ามี)"
+                              className="bma-input text-xs"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 )}
-              />
-            )}
-          </div>
-        </div>
-
-        {/* Section 3: Operational Status (4 Modes) + Live Computed 8-Status Preview */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <label className="bma-label">สถานะการปฏิบัติงานของยานพาหนะ</label>
-            <Controller
-              name="status_code"
-              control={control}
-              render={({ field }) => (
-                <select
-                  aria-label="สถานะยานพาหนะ"
-                  value={field.value}
-                  onChange={(e) => field.onChange(e.target.value as BaseOperationalStatus)}
-                  disabled={allowedOperationalOptions.length <= 1}
-                  className="bma-input"
-                >
-                  {allowedOperationalOptions.map((opt) => (
-                    <option key={opt.code} value={opt.code}>
-                      {opt.labelTh}
-                    </option>
-                  ))}
-                </select>
-              )}
-            />
-
-            <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-slate-600 dark:text-slate-300 font-semibold">
-                สถานะจริงที่ระบบคำนวณได้ (แจ้งเตือนล่วงหน้า {warningDays} วัน):
-              </span>
-              <VehicleStatusBadge status={effectivePreviewStatus} />
-            </div>
-
-            {isStatusTerminalLocked && (
-              <p className="text-[11px] text-rose-600 dark:text-rose-400">
-                <i className="fa-solid fa-lock mr-1" />
-                สถานะสิ้นสุด — การคืนสถานะกลับเป็นปกติสงวนสิทธิ์เฉพาะ SuperAdmin
-              </p>
-            )}
-          </div>
-
-          {watchedStatus === 'DISPOSED' ? (
-            <div>
-              <label className="bma-label text-rose-600 dark:text-rose-400">วันที่จำหน่าย (พ.ศ.) *</label>
-              <Controller
-                name="disposal_date"
-                control={control}
-                render={({ field }) => (
-                  <ThaiDatePicker value={field.value || ''} onChange={field.onChange} showThaiPreview />
-                )}
-              />
-            </div>
-          ) : isVessel || isOther ? (
-            <div>
-              <label className="bma-label">วันที่ได้มา (พ.ศ.)</label>
-              <Controller
-                name="acquisition_date"
-                control={control}
-                render={({ field }) => (
-                  <ThaiDatePicker value={field.value || ''} onChange={field.onChange} />
-                )}
-              />
-            </div>
-          ) : (
-            <div className="rounded-xl bg-[#F3EEFF] dark:bg-violet-950/25 border border-[#E4DCF5] dark:border-violet-800/60 p-3 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed self-start">
-              <p className="font-bold text-[#6D28D9] dark:text-violet-300 mb-1">
-                <i className="fa-solid fa-circle-info mr-1" />
-                ความเชื่อมโยงของสถานะยานพาหนะ
-              </p>
-              <p>
-                {OPERATIONAL_STATUS_OPTIONS.find((o) => o.code === watchedStatus)?.hint} ·{' '}
-                <strong>{VEHICLE_STATUS_MAP[effectivePreviewStatus].labelTh}</strong> จะถูกนำไปใช้นับยอด KPI
-                ทั้ง 9 การ์ด คิวติดตามด่วน กระดิ่งแจ้งเตือน และเงื่อนไขการต่ออายุภาษีอัตโนมัติ
-              </p>
+              </div>
             </div>
           )}
         </div>
 
-        <div>
-          <label className="bma-label">หมายเหตุเพิ่มเติม</label>
-          <textarea
-            {...register('remarks')}
-            rows={2}
-            placeholder="บันทึกข้อมูลเพิ่มเติม เช่น หมายเลขเครื่องยนต์ หมายเลขตัวถัง หรือรายละเอียดการใช้งาน..."
-            className="bma-input"
-          />
+        {/* ================================================================= */}
+        {/* TAB 3: สังกัด ผู้ดูแล และสถานะ (org_status)                          */}
+        {/* ================================================================= */}
+        <div
+          role="tabpanel"
+          data-tab-panel="org_status"
+          className={activeTab === 'org_status' ? 'space-y-4' : 'hidden'}
+        >
+          {/* Organization Hierarchy & Smart Caretaker */}
+          <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] p-4 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                <i className="fa-solid fa-sitemap text-[#6D28D9] dark:text-violet-300" />
+                สังกัดหน่วยงาน และผู้ดูแลยานพาหนะ (Portal SSO Directory)
+              </p>
+              {loadingOrgUnits && <span className="text-[11px] text-slate-400">กำลังโหลดโครงสร้างหน่วยงาน...</span>}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className="bma-label">
+                  สำนักงาน / กอง (Lv2)
+                  {isOfficeLocked && <i className="fa-solid fa-lock text-[10px] ml-1.5 text-amber-500" title="ล็อกตามขอบเขตสิทธิ์" />}
+                </label>
+                <Controller
+                  name="office_id"
+                  control={control}
+                  render={({ field }) => {
+                    const val = field.value || '';
+                    const missingSelected = Boolean(val && !offices.some((o) => o.id === val));
+                    return (
+                      <select
+                        aria-label="สำนักงาน (Lv2)"
+                        value={val}
+                        disabled={isOfficeLocked}
+                        onChange={(e) => {
+                          field.onChange(e.target.value);
+                          setValue('department_id', '');
+                          setValue('division_id', '');
+                          setValue('caretaker_personnel_id', null);
+                        }}
+                        className="bma-input"
+                      >
+                        {!isOfficeLocked && <option value="">-- เลือกสำนักงาน --</option>}
+                        {missingSelected && (
+                          <option value={val}>
+                            {editingVehicle?.office_id === val
+                              ? editingVehicle.office_name || val
+                              : user?.admin_scope?.org_unit_name || val}
+                          </option>
+                        )}
+                        {offices.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.name_th}
+                          </option>
+                        ))}
+                      </select>
+                    );
+                  }}
+                />
+              </div>
+
+              <div>
+                <label className="bma-label">
+                  ฝ่าย / ส่วน (Lv3)
+                  {isDeptLocked && <i className="fa-solid fa-lock text-[10px] ml-1.5 text-amber-500" title="ล็อกตามขอบเขตสิทธิ์" />}
+                </label>
+                <Controller
+                  name="department_id"
+                  control={control}
+                  render={({ field }) => {
+                    const val = field.value || '';
+                    const missingSelected = Boolean(val && !departments.some((d) => d.id === val));
+                    return (
+                      <select
+                        aria-label="ฝ่าย / ส่วน (Lv3)"
+                        value={val}
+                        disabled={isDeptLocked}
+                        onChange={(e) => {
+                          const nextDeptId = e.target.value;
+                          field.onChange(nextDeptId);
+                          if (nextDeptId && !watchedOfficeId) {
+                            const deptNode = orgUnits.find((u) => u.id === nextDeptId);
+                            if (deptNode?.parent_id) {
+                              setValue('office_id', deptNode.parent_id);
+                            }
+                          }
+                          setValue('division_id', '');
+                          setValue('caretaker_personnel_id', null);
+                        }}
+                        className="bma-input"
+                      >
+                        {!isDeptLocked && <option value="">-- เลือกฝ่าย / ส่วน --</option>}
+                        {missingSelected && (
+                          <option value={val}>
+                            {editingVehicle?.department_id === val
+                              ? editingVehicle.department_name || val
+                              : user?.admin_scope?.org_unit_name || val}
+                          </option>
+                        )}
+                        {departments.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name_th}
+                          </option>
+                        ))}
+                      </select>
+                    );
+                  }}
+                />
+              </div>
+
+              <div>
+                <label className="bma-label">กลุ่มงาน (Lv4 - ถ้ามี)</label>
+                <Controller
+                  name="division_id"
+                  control={control}
+                  render={({ field }) => {
+                    const val = field.value || '';
+                    const missingSelected = Boolean(val && !divisions.some((div) => div.id === val));
+                    return (
+                      <select
+                        aria-label="กลุ่มงาน (Lv4 - ถ้ามี)"
+                        value={val}
+                        onChange={(e) => field.onChange(e.target.value)}
+                        className="bma-input"
+                        disabled={divisions.length === 0 && !missingSelected}
+                      >
+                        <option value="">-- ไม่ระบุ --</option>
+                        {missingSelected && (
+                          <option value={val}>
+                            {editingVehicle?.division_id === val
+                              ? editingVehicle.division_name || val
+                              : val}
+                          </option>
+                        )}
+                        {divisions.map((div) => (
+                          <option key={div.id} value={div.id}>
+                            {div.name_th}
+                          </option>
+                        ))}
+                      </select>
+                    );
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-[#E4DCF5] dark:border-[#3B2D66] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  className={`inline-flex items-center gap-2.5 select-none ${
+                    canSelectCaretaker ? 'cursor-pointer' : 'opacity-60 cursor-not-allowed'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={useCaretaker}
+                    disabled={!canSelectCaretaker}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setUseCaretaker(checked);
+                      if (!checked) {
+                        setValue('caretaker_personnel_id', null);
+                        setShowAllInOrg(false);
+                        clearErrors('caretaker_personnel_id');
+                      }
+                    }}
+                    className="rounded border-violet-300 text-[#6D28D9] focus:ring-violet-500 w-4 h-4"
+                  />
+                  <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                    ระบุตัวบุคคลผู้ดูแลยานพาหนะ (Smart Caretaker Filter)
+                  </span>
+                </label>
+
+                {!canSelectCaretaker && (
+                  <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
+                    กรุณาเลือก ฝ่าย / ส่วน (Lv3) ก่อนระบุผู้ดูแล
+                  </span>
+                )}
+              </div>
+
+              {useCaretaker && canSelectCaretaker && (
+                <Controller
+                  name="caretaker_personnel_id"
+                  control={control}
+                  render={({ field }) => (
+                    <SmartCaretakerCombobox
+                      personnel={caretakerCandidates}
+                      value={field.value ?? null}
+                      onChange={(val) => {
+                        field.onChange(val);
+                        clearErrors('caretaker_personnel_id');
+                      }}
+                      officeId={caretakerQueryOfficeId}
+                      departmentId={caretakerQueryDeptId}
+                      defaultPosition={selectedType?.default_caretaker_position}
+                      showAllInOrg={showAllInOrg}
+                      onToggleShowAll={setShowAllInOrg}
+                      loading={loadingPersonnel}
+                      errorMessage={caretakerError instanceof Error ? caretakerError.message : null}
+                      onRetry={() => void refetchCaretakers()}
+                      fallbackLabel={editingCaretakerFallback}
+                      selectedOrgName={selectedOrgLabel}
+                    />
+                  )}
+                />
+              )}
+              {errors.caretaker_personnel_id && (
+                <p className="text-[11px] text-rose-600 mt-1">{errors.caretaker_personnel_id.message}</p>
+              )}
+            </div>
+          </div>
+
+          {/* Operational Status (4 Modes) + Live Computed 8-Status Preview */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="bma-label">สถานะการปฏิบัติงานของยานพาหนะ</label>
+              <Controller
+                name="status_code"
+                control={control}
+                render={({ field }) => (
+                  <select
+                    aria-label="สถานะยานพาหนะ"
+                    value={field.value}
+                    onChange={(e) => {
+                      field.onChange(e.target.value as BaseOperationalStatus);
+                      clearErrors('status_code');
+                    }}
+                    disabled={allowedOperationalOptions.length <= 1}
+                    className="bma-input"
+                  >
+                    {allowedOperationalOptions.map((opt) => (
+                      <option key={opt.code} value={opt.code}>
+                        {opt.labelTh}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              />
+
+              <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-600 dark:text-slate-300 font-semibold">
+                  สถานะจริงที่ระบบคำนวณได้ (แจ้งเตือนล่วงหน้า {warningDays} วัน):
+                </span>
+                <VehicleStatusBadge status={effectivePreviewStatus} />
+              </div>
+
+              {isStatusTerminalLocked && (
+                <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                  <i className="fa-solid fa-lock mr-1" />
+                  สถานะสิ้นสุด — การคืนสถานะกลับเป็นปกติสงวนสิทธิ์เฉพาะ SuperAdmin
+                </p>
+              )}
+            </div>
+
+            {watchedStatus === 'DISPOSED' ? (
+              <div>
+                <label className="bma-label text-rose-600 dark:text-rose-400">วันที่จำหน่าย (พ.ศ.) *</label>
+                <Controller
+                  name="disposal_date"
+                  control={control}
+                  render={({ field }) => (
+                    <ThaiDatePicker
+                      value={field.value || ''}
+                      onChange={(iso) => {
+                        field.onChange(iso);
+                        clearErrors('disposal_date');
+                      }}
+                      showThaiPreview
+                    />
+                  )}
+                />
+                {errors.disposal_date && (
+                  <p className="text-[11px] text-rose-600 mt-1">{errors.disposal_date.message}</p>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-xl bg-[#F3EEFF] dark:bg-violet-950/25 border border-[#E4DCF5] dark:border-violet-800/60 p-3 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed self-start">
+                <p className="font-bold text-[#6D28D9] dark:text-violet-300 mb-1">
+                  <i className="fa-solid fa-circle-info mr-1" />
+                  ความเชื่อมโยงของสถานะยานพาหนะ
+                </p>
+                <p>
+                  {OPERATIONAL_STATUS_OPTIONS.find((o) => o.code === watchedStatus)?.hint} ·{' '}
+                  <strong>{VEHICLE_STATUS_MAP[effectivePreviewStatus].labelTh}</strong> จะถูกนำไปใช้นับยอด KPI
+                  ทั้ง 9 การ์ด คิวติดตามด่วน กระดิ่งแจ้งเตือน และเงื่อนไขการต่ออายุภาษีอัตโนมัติ
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="bma-label">หมายเหตุเพิ่มเติม</label>
+            <textarea
+              {...register('remarks')}
+              rows={2}
+              placeholder="บันทึกข้อมูลเพิ่มเติม เช่น หมายเลขเครื่องยนต์ หมายเลขตัวถัง หรือรายละเอียดการใช้งาน..."
+              className="bma-input"
+            />
+          </div>
         </div>
       </form>
     </ResponsiveModal>

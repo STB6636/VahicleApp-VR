@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabaseClient';
+import { isValidAssetCode, stripAssetCodeDigits } from '@/lib/vehicleFormUtils';
 import { useAuthStore } from '@/stores/useAuthStore';
 import type {
   AppSettingRow,
@@ -70,6 +71,15 @@ function getCurrentActor(): { userId: string | null; actorName: string } {
     userId: user?.id ?? null,
     actorName: personnel?.full_name || user?.username || 'ผู้ใช้งาน',
   };
+}
+
+function normalizeAssetCodeForDb(raw: string | null | undefined): string | null {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return null;
+  if (!isValidAssetCode(trimmed)) {
+    throw new Error('เลขครุภัณฑ์ต้องเป็นตัวเลขครบ 25 หลัก');
+  }
+  return stripAssetCodeDigits(trimmed);
 }
 
 export const VEHICLE_TYPE_CODE_REGEX = /^[A-Z0-9][A-Z0-9_]{0,29}$/;
@@ -371,11 +381,15 @@ export const vehicleService = {
   async createVehicle(input: VehicleUpsertInput): Promise<{ id: string; vehicle_code: string }> {
     const { userId } = getCurrentActor();
     const usageType = input.vehicle_usage_type === 'POSITION' ? 'POSITION' : 'CENTRAL';
+    const normalizedAssetCode = normalizeAssetCodeForDb(input.asset_code);
+    const normalizedPhotoUrl = input.photo_url?.trim() || null;
     const { data, error } = await supabase
       .from('vehicles')
       .insert({
         ...input,
         vehicle_usage_type: usageType,
+        asset_code: normalizedAssetCode,
+        photo_url: normalizedPhotoUrl,
         created_by: userId,
         updated_by: userId,
       })
@@ -389,6 +403,7 @@ export const vehicleService = {
       license_plate: input.license_plate,
       vessel_name: input.vessel_name,
       asset_name: input.asset_name ?? null,
+      asset_code: normalizedAssetCode,
       status_code: input.status_code,
     });
     return created;
@@ -400,13 +415,20 @@ export const vehicleService = {
   ): Promise<{ id: string; vehicle_code: string }> {
     const { userId } = getCurrentActor();
     const usageType = input.vehicle_usage_type === 'POSITION' ? 'POSITION' : 'CENTRAL';
+    const updatePayload: Record<string, unknown> = {
+      ...input,
+      vehicle_usage_type: usageType,
+      updated_by: userId,
+    };
+    if (input.asset_code !== undefined) {
+      updatePayload.asset_code = normalizeAssetCodeForDb(input.asset_code);
+    }
+    if (input.photo_url !== undefined) {
+      updatePayload.photo_url = input.photo_url?.trim() || null;
+    }
     const { data, error } = await supabase
       .from('vehicles')
-      .update({
-        ...input,
-        vehicle_usage_type: usageType,
-        updated_by: userId,
-      })
+      .update(updatePayload)
       .eq('id', id)
       .select('id, vehicle_code')
       .single();
@@ -418,6 +440,7 @@ export const vehicleService = {
       license_plate: input.license_plate,
       vessel_name: input.vessel_name,
       asset_name: input.asset_name ?? null,
+      ...(input.asset_code !== undefined ? { asset_code: updatePayload.asset_code } : {}),
       status_code: input.status_code,
     });
     return updated;
@@ -426,22 +449,31 @@ export const vehicleService = {
   async updateVehicleAttachment(
     id: string,
     attachment: {
-      attachment_folder_id: string | null;
-      latest_file_url: string | null;
+      attachment_folder_id?: string | null;
+      latest_file_url?: string | null;
       license_doc_url?: string | null;
+      photo_url?: string | null;
     }
   ): Promise<void> {
     const { userId } = getCurrentActor();
+    const payload: Record<string, unknown> = {
+      updated_by: userId,
+    };
+    if (attachment.attachment_folder_id !== undefined) {
+      payload.attachment_folder_id = attachment.attachment_folder_id;
+    }
+    if (attachment.latest_file_url !== undefined) {
+      payload.latest_file_url = attachment.latest_file_url;
+    }
+    if (attachment.license_doc_url !== undefined) {
+      payload.license_doc_url = attachment.license_doc_url;
+    }
+    if (attachment.photo_url !== undefined) {
+      payload.photo_url = attachment.photo_url;
+    }
     const { error } = await supabase
       .from('vehicles')
-      .update({
-        attachment_folder_id: attachment.attachment_folder_id,
-        latest_file_url: attachment.latest_file_url,
-        ...(attachment.license_doc_url !== undefined
-          ? { license_doc_url: attachment.license_doc_url }
-          : {}),
-        updated_by: userId,
-      })
+      .update(payload)
       .eq('id', id);
     if (error) throw new Error(error.message);
   },

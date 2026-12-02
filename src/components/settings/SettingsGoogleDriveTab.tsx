@@ -43,6 +43,13 @@ const DRIVE_KEYS = [
     hint: 'จัดเก็บแบบซับโฟลเดอร์ 2 ชั้น: ชั้นที่ 1 = หมายเลขใบอนุญาตใช้เรือ (หรือชื่อเรือ) → ชั้นที่ 2 = วันเดือนปีที่บันทึก (DD-MM-พ.ศ.)',
     isScriptUrl: false,
   },
+  {
+    key: 'vehicle_photo_folder_id',
+    label: 'โฟลเดอร์รูปยานพาหนะ (Google Drive Folder URL หรือ ID)',
+    placeholder: 'https://drive.google.com/drive/folders/... หรือวาง Folder ID',
+    hint: 'จัดเก็บแบบซับโฟลเดอร์ 2 ชั้น: ชั้นที่ 1 = ทะเบียนรถ / ชื่อเรือ / หมายเลขเสาผูกเรือ → ชั้นที่ 2 = วันเดือนปีที่บันทึก (DD-MM-พ.ศ.)',
+    isScriptUrl: false,
+  },
 ] as const;
 
 export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabProps) {
@@ -53,6 +60,7 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
     gas_drive_bridge_url: '',
     activity_folder_id: '',
     vessel_license_folder_id: '',
+    vehicle_photo_folder_id: '',
   });
   const [verifyStates, setVerifyStates] = useState<Record<string, VerifyState>>({});
   const [saving, setSaving] = useState(false);
@@ -84,12 +92,14 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
       gas_drive_bridge_url: savedMap.gas_drive_bridge_url ?? '',
       activity_folder_id: savedMap.activity_folder_id ?? '',
       vessel_license_folder_id: savedMap.vessel_license_folder_id ?? '',
+      vehicle_photo_folder_id: savedMap.vehicle_photo_folder_id ?? '',
     };
     setDraft((prev) => {
       if (
         prev.gas_drive_bridge_url === nextDraft.gas_drive_bridge_url &&
         prev.activity_folder_id === nextDraft.activity_folder_id &&
-        prev.vessel_license_folder_id === nextDraft.vessel_license_folder_id
+        prev.vessel_license_folder_id === nextDraft.vessel_license_folder_id &&
+        prev.vehicle_photo_folder_id === nextDraft.vehicle_photo_folder_id
       ) {
         return prev;
       }
@@ -137,9 +147,11 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
         showToast('เชื่อมต่อ GAS Web App ไม่สำเร็จ กรุณาตรวจสอบคำแนะนำด้านล่างช่องกรอก', 'error');
         return;
       }
-      const folderKeys = ['activity_folder_id', 'vessel_license_folder_id'].filter(
-        (k) => (draft[k] ?? '').trim().length > 0
-      );
+      const folderKeys = [
+        'activity_folder_id',
+        'vessel_license_folder_id',
+        'vehicle_photo_folder_id',
+      ].filter((k) => (draft[k] ?? '').trim().length > 0);
       let allFoldersOk = true;
       for (const fk of folderKeys) {
         const ok = await runVerifyKey(fk, true);
@@ -161,6 +173,7 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
       gas_drive_bridge_url: savedMap.gas_drive_bridge_url ?? '',
       activity_folder_id: savedMap.activity_folder_id ?? '',
       vessel_license_folder_id: savedMap.vessel_license_folder_id ?? '',
+      vehicle_photo_folder_id: savedMap.vehicle_photo_folder_id ?? '',
     });
     setVerifyStates({});
     showToast('ยกเลิกการแก้ไขและคืนค่าเดิมแล้ว', 'info');
@@ -175,8 +188,9 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
 
     const actFolder = (draft.activity_folder_id ?? '').trim();
     const vesselFolder = (draft.vessel_license_folder_id ?? '').trim();
+    const photoFolder = (draft.vehicle_photo_folder_id ?? '').trim();
 
-    if ((actFolder || vesselFolder) && !scriptUrl) {
+    if ((actFolder || vesselFolder || photoFolder) && !scriptUrl) {
       showToast('กรุณากรอกลิงก์ Google Apps Script Web App (/exec) ก่อนบันทึกโฟลเดอร์', 'error');
       return;
     }
@@ -193,6 +207,7 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
     if (scriptChanged) {
       if (actFolder) keysNeedingVerify.add('activity_folder_id');
       if (vesselFolder) keysNeedingVerify.add('vessel_license_folder_id');
+      if (photoFolder) keysNeedingVerify.add('vehicle_photo_folder_id');
     }
 
     for (const key of keysNeedingVerify) {
@@ -248,6 +263,7 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
         gas_drive_bridge_url: (draft.gas_drive_bridge_url ?? '').trim(),
         activity_folder_id: (draft.activity_folder_id ?? '').trim(),
         vessel_license_folder_id: (draft.vessel_license_folder_id ?? '').trim(),
+        vehicle_photo_folder_id: (draft.vehicle_photo_folder_id ?? '').trim(),
       });
       showToast('บันทึกตั้งค่า Google Drive Bridge เรียบร้อยแล้ว', 'success');
       await Promise.all([
@@ -416,11 +432,12 @@ export function SettingsGoogleDriveTab({ settingsRows }: SettingsGoogleDriveTabP
                       const next = e.target.value;
                       setDraft((prev) => ({ ...prev, [item.key]: next }));
                       if (item.isScriptUrl) {
-                        // Editing the GAS URL invalidates verification of BOTH folders too
+                        // Editing the GAS URL invalidates verification of ALL folders too
                         setVerifyStates({
                           gas_drive_bridge_url: { status: 'idle' },
                           activity_folder_id: { status: 'idle' },
                           vessel_license_folder_id: { status: 'idle' },
+                          vehicle_photo_folder_id: { status: 'idle' },
                         });
                       } else {
                         setVerifyStates((prev) => ({ ...prev, [item.key]: { status: 'idle' } }));

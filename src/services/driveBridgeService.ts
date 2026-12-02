@@ -6,6 +6,11 @@ export const ALLOWED_ATTACHMENT_MIMES = [
   'image/png',
 ] as const;
 
+export const ALLOWED_IMAGE_MIMES = [
+  'image/jpeg',
+  'image/png',
+] as const;
+
 /** Must stay aligned with `MAX_BYTES = 15 * 1024 * 1024` in `docs/gas-drive-bridge/Code.gs`. */
 export const MAX_DRIVE_BRIDGE_FILE_MB = 15;
 
@@ -121,6 +126,28 @@ export function validateAttachmentFile(
     return {
       valid: false,
       error: `ขนาดไฟล์เกินกำหนด (สูงสุด ${effectiveMaxMb} MB)`,
+    };
+  }
+  return { valid: true };
+}
+
+export function validateImageFile(
+  file: Pick<File, 'name' | 'type' | 'size'>,
+  maxFileMb = 10
+): { valid: boolean; error?: string } {
+  const mime = String(file.type || '').toLowerCase();
+  if (!(ALLOWED_IMAGE_MIMES as readonly string[]).includes(mime)) {
+    return {
+      valid: false,
+      error: 'รองรับเฉพาะไฟล์รูปภาพ JPG และ PNG เท่านั้น',
+    };
+  }
+  const effectiveMaxMb = clampMaxFileMb(maxFileMb, 10);
+  const limitBytes = effectiveMaxMb * 1024 * 1024;
+  if (file.size > limitBytes) {
+    return {
+      valid: false,
+      error: `ขนาดไฟล์รูปภาพเกินกำหนด (สูงสุด ${effectiveMaxMb} MB)`,
     };
   }
   return { valid: true };
@@ -308,7 +335,7 @@ export const driveBridgeService = {
     level1FolderLabel?: string | null;
     recordDate?: Date | string | null;
     existingFolderId?: string | null;
-    targetType: 'activity' | 'vessel_license';
+    targetType: 'activity' | 'vessel_license' | 'vehicle_photo';
     file: File;
     maxFileMb?: number;
   }): Promise<DriveUploadResult> {
@@ -325,7 +352,10 @@ export const driveBridgeService = {
       throw new Error('ยังไม่ได้ตั้งค่า Google Drive Folder ID/URL ที่ถูกต้องในหน้าตั้งค่าระบบ');
     }
 
-    const check = validateAttachmentFile(params.file, params.maxFileMb ?? 10);
+    const isPhotoUpload = params.targetType === 'vehicle_photo';
+    const check = isPhotoUpload
+      ? validateImageFile(params.file, params.maxFileMb ?? 10)
+      : validateAttachmentFile(params.file, params.maxFileMb ?? 10);
     if (!check.valid) {
       throw new Error(check.error || 'ไฟล์ไม่ถูกต้อง');
     }
@@ -340,7 +370,7 @@ export const driveBridgeService = {
       JSON.stringify({
         action: actionName,
         targetType: params.targetType,
-        category: 'document',
+        category: isPhotoUpload ? 'image' : 'document',
         // Always resolve 2-level path from Root Folder (never reuse stale Level-2 date folder ID)
         folderId,
         rootFolderId: folderId,

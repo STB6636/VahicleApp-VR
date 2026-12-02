@@ -145,6 +145,8 @@ export interface VehicleEnrichedRow {
   is_under_maintenance: boolean;
   attachment_folder_id: string | null;
   latest_file_url: string | null;
+  asset_code?: string | null;
+  photo_url?: string | null;
   remarks: string | null;
   linked_vessels_count?: number;
   linked_vessels?: MooringPoleLinkedVessel[];
@@ -179,6 +181,8 @@ export interface VehicleUpsertInput {
   is_under_maintenance: boolean;
   attachment_folder_id?: string | null;
   latest_file_url?: string | null;
+  asset_code?: string | null;
+  photo_url?: string | null;
   remarks: string | null;
 }
 

@@ -49,7 +49,7 @@ const ROUTE_META: Record<string, { title: string; subtitle: string; activeId: st
   },
   '/activities': {
     activeId: 'activities',
-    title: 'บันทึกข้อมูลและประวัติกิจกรรม',
+    title: 'บันทึกกิจกรรม',
     subtitle: 'บันทึกต่ออายุภาษี ใบอนุญาตเรือ แจ้งซ่อมบำรุง ยุบสภาพ และจำหน่าย',
   },
   '/reports': {
@@ -137,8 +137,8 @@ export function VehicleShell() {
           id: 'activities',
           group: 'งานยานพาหนะ',
           to: '/activities',
-          label: 'บันทึกต่อภาษี / ซ่อมบำรุง',
-          shortLabel: 'บันทึกงาน',
+          label: 'บันทึกกิจกรรม',
+          shortLabel: 'กิจกรรม',
           icon: 'fa-clipboard-check',
           iconBg: 'bg-amber-500/15 text-amber-400',
           show: true,

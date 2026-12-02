@@ -21,6 +21,7 @@ export interface ParsedAppSettings {
   gasDriveBridgeUrl: string;
   activityFolderId: string;
   vesselLicenseFolderId: string;
+  vehiclePhotoFolderId: string;
   rawMap: Record<string, string>;
 }
 
@@ -54,6 +55,7 @@ export function parseAppSettings(rows: AppSettingRow[]): ParsedAppSettings {
     gasDriveBridgeUrl: rawMap.gas_drive_bridge_url?.trim() || '',
     activityFolderId: rawMap.activity_folder_id?.trim() || '',
     vesselLicenseFolderId: rawMap.vessel_license_folder_id?.trim() || '',
+    vehiclePhotoFolderId: rawMap.vehicle_photo_folder_id?.trim() || '',
     rawMap,
   };
 }

@@ -23,6 +23,7 @@ import {
 import { resolveVehicleAssetCategory, resolveVehicleOrgLabel } from '@/lib/reportUtils';
 import { exportVehicleReportToExcel } from '@/lib/excelExport';
 import { formatThaiDate, getTodayBeFileTag, getTodayIsoBangkok } from '@/lib/thaiDate';
+import { formatAssetCodeDisplay, normalizeEnglishUpper } from '@/lib/vehicleFormUtils';
 import {
   formatCaretakerPositionLevel,
   formatVehicleCaretakerPositionLevel,
@@ -370,6 +371,30 @@ export function VehiclesPage() {
     [vehicles]
   );
 
+  const existingBrands = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          vehicles
+            .map((v) => normalizeEnglishUpper(v.brand || ''))
+            .filter((b): b is string => Boolean(b))
+        )
+      ).sort((a, b) => a.localeCompare(b)),
+    [vehicles]
+  );
+
+  const existingModels = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          vehicles
+            .map((v) => normalizeEnglishUpper(v.model || ''))
+            .filter((m): m is string => Boolean(m))
+        )
+      ).sort((a, b) => a.localeCompare(b)),
+    [vehicles]
+  );
+
   // Step 1: Filter by Search + OrgHierarchyFilter + VehicleUsageType
   const searchAndOrgFiltered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -392,6 +417,8 @@ export function VehiclesPage() {
         v.vessel_license_no,
         v.asset_name,
         v.license_no,
+        v.asset_code,
+        formatAssetCodeDisplay(v.asset_code),
         v.brand,
         v.model,
         v.vehicle_code,
@@ -1244,7 +1271,7 @@ export function VehiclesPage() {
                                             state: { preselectedVehicleId: v.id },
                                           });
                                         }}
-                                        title="บันทึกต่อภาษี / ซ่อมบำรุง"
+                                        title="บันทึกกิจกรรม"
                                         className="w-8 h-8 rounded-lg border border-violet-500/30 bg-violet-500/10 hover:bg-violet-500/20 text-[#6D28D9] dark:text-violet-300 flex items-center justify-center text-xs transition"
                                       >
                                         <i className="fa-solid fa-clipboard-check" />
@@ -1311,6 +1338,8 @@ export function VehiclesPage() {
         editingVehicle={editingVehicle}
         vehicleTypes={vehicleTypes}
         existingProvinces={existingProvinces}
+        existingBrands={existingBrands}
+        existingModels={existingModels}
       />
 
       <VehicleDetailModal

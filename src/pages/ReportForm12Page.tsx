@@ -446,7 +446,7 @@ export function ReportForm12Page() {
       </div>
 
       {/* Live Official 9-Column Table Preview Card */}
-      <div className="bma-card overflow-hidden">
+      <div className="bma-card overflow-hidden font-['Sarabun',sans-serif]">
         {/* Official Document Header Preview */}
         <div className="px-5 py-4 bg-[#FAF8FF] dark:bg-[#251C42]/60 border-b border-[#E4DCF5] dark:border-[#3B2D66]">
           <div className="flex items-start justify-between gap-2">
@@ -520,7 +520,7 @@ export function ReportForm12Page() {
                       key={row.id}
                       className="hover:bg-violet-50/50 dark:hover:bg-[#251C42]/50 transition"
                     >
-                      <td className="p-2.5 text-center font-mono font-semibold text-slate-600 dark:text-slate-300 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
+                      <td className="p-2.5 text-center font-semibold text-slate-600 dark:text-slate-300 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
                         {row.seq}
                       </td>
                       <td className="p-2.5 font-semibold text-slate-800 dark:text-slate-100 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
@@ -535,7 +535,7 @@ export function ReportForm12Page() {
                       <td className="p-2.5 text-slate-700 dark:text-slate-200 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
                         {row.orgText}
                       </td>
-                      <td className="p-2.5 text-right font-mono font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
+                      <td className="p-2.5 text-right font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
                         {row.priceText}
                       </td>
                       <td className="p-2.5 text-center whitespace-nowrap text-slate-700 dark:text-slate-200 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
@@ -557,7 +557,7 @@ export function ReportForm12Page() {
                     <td colSpan={5} className="p-3 text-right border-r border-[#E4DCF5] dark:border-[#3B2D66]">
                       รวมทั้งสิ้น {toThaiDigits(previewRows.length.toLocaleString('en-US'), useThaiNumerals)} คัน · มูลค่ารวม
                     </td>
-                    <td className="p-3 text-right font-mono whitespace-nowrap border-r border-[#E4DCF5] dark:border-[#3B2D66] text-[#5B21B6] dark:text-violet-300">
+                    <td className="p-3 text-right whitespace-nowrap border-r border-[#E4DCF5] dark:border-[#3B2D66] text-[#5B21B6] dark:text-violet-300">
                       {formatPriceText(totalPrice, useThaiNumerals)}
                     </td>
                     <td colSpan={3} className="p-3 text-left text-[11px] font-semibold text-slate-500 dark:text-slate-400">

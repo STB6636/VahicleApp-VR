@@ -6,6 +6,8 @@ import { useAppSettings } from '@/hooks/useAppSettings';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { formatThaiDate, formatThaiDateTime } from '@/lib/thaiDate';
 import { formatVehicleCaretakerPositionLevel } from '@/lib/caretakerFormatter';
+import { formatAssetCodeDisplay } from '@/lib/vehicleFormUtils';
+import { extractGoogleDriveId } from '@/services/driveBridgeService';
 import { useAuthStore, isVehicleSuperAdmin } from '@/stores/useAuthStore';
 import type { VehicleEnrichedRow } from '@/types/vehicle.types';
 
@@ -46,6 +48,11 @@ export function VehicleDetailModal({
   const docUrlToShow = isOther
     ? vehicle.license_doc_url || vehicle.latest_file_url
     : vehicle.latest_file_url;
+  const formattedAssetCode = vehicle.asset_code ? formatAssetCodeDisplay(vehicle.asset_code) : '';
+  const photoDriveId = extractGoogleDriveId(vehicle.photo_url);
+  const photoThumbUrl = photoDriveId
+    ? `https://drive.google.com/thumbnail?id=${photoDriveId}&sz=w800`
+    : vehicle.photo_url || null;
 
   return (
     <ResponsiveModal
@@ -134,6 +141,9 @@ export function VehicleDetailModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
           <InfoItem label="รหัสยานพาหนะ" value={vehicle.vehicle_code} mono />
           <InfoItem label="ประเภท" value={vehicle.vehicle_type_name} />
+          {formattedAssetCode && (
+            <InfoItem label="หมายเลขครุภัณฑ์" value={formattedAssetCode} mono />
+          )}
 
           {isOther ? (
             <>
@@ -169,6 +179,34 @@ export function VehicleDetailModal({
           <InfoItem label="ผู้ดูแลยานพาหนะ" value={vehicle.caretaker_name} />
           <InfoItem label="ตำแหน่งและระดับผู้ดูแล" value={caretakerPosLevel} />
         </div>
+
+        {vehicle.photo_url && (
+          <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42]/70 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                <i className="fa-solid fa-image text-[#6D28D9] dark:text-violet-300" />
+                <span>รูปยานพาหนะ</span>
+              </div>
+              <a
+                href={vehicle.photo_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-1.5 rounded-lg bg-[#6D28D9] hover:bg-[#5B21B6] text-white text-xs font-bold transition inline-flex items-center gap-1.5"
+              >
+                <i className="fa-solid fa-up-right-from-square" />
+                <span>เปิดรูปเต็มใน Google Drive</span>
+              </a>
+            </div>
+            <div className="rounded-xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5]/80 dark:border-[#3B2D66] p-2 flex items-center justify-center overflow-hidden">
+              <img
+                src={photoThumbUrl || vehicle.photo_url}
+                alt={vehicle.vehicle_label}
+                loading="lazy"
+                className="max-h-72 w-auto max-w-full rounded-lg object-contain"
+              />
+            </div>
+          </div>
+        )}
 
         {docUrlToShow && (
           <div className="rounded-xl border border-[#D8C7F7] dark:border-[#4C3985] bg-[#F3EEFF]/70 dark:bg-violet-950/30 px-4 py-3 flex items-center justify-between gap-3">

@@ -51,9 +51,17 @@ export function ActivityEditModal({ activity, vehicle, onClose }: ActivityEditMo
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isMaintenanceActivity =
-    activity?.activity_type === 'MAINTENANCE_SEND' ||
-    activity?.activity_type === 'MAINTENANCE_COMPLETE';
+  const isMaintenanceSend = activity?.activity_type === 'MAINTENANCE_SEND';
+  const isMaintenanceComplete = activity?.activity_type === 'MAINTENANCE_COMPLETE';
+  const isMaintenanceActivity = isMaintenanceSend || isMaintenanceComplete;
+  const hasLegacyMaintenanceData = Boolean(
+    isMaintenanceComplete &&
+      activity &&
+      (activity.odometer_km != null ||
+        Boolean(activity.location?.trim()) ||
+        (Array.isArray(activity.repair_items) && activity.repair_items.length > 0))
+  );
+  const showFullMaintenanceFields = isMaintenanceSend || hasLegacyMaintenanceData;
 
   useEffect(() => {
     if (!activity) return;
@@ -91,7 +99,7 @@ export function ActivityEditModal({ activity, vehicle, onClose }: ActivityEditMo
     let computedRepairCost: number | null | undefined = undefined;
     let cleanedRemarks: string | null | undefined = undefined;
 
-    if (isMaintenanceActivity) {
+    if (showFullMaintenanceFields) {
       if (odometerKm.trim()) {
         const n = Number(odometerKm.trim());
         if (!Number.isInteger(n) || n < 0) {
@@ -129,6 +137,13 @@ export function ActivityEditModal({ activity, vehicle, onClose }: ActivityEditMo
         items.length > 0
           ? Math.round(items.reduce((sum, it) => sum + it.amount, 0) * 100) / 100
           : null;
+    } else if (isMaintenanceComplete) {
+      parsedOdometer = null;
+      cleanedRepairItems = [];
+      computedRepairCost = null;
+    }
+
+    if (isMaintenanceActivity) {
       cleanedRemarks = remarks.trim() || null;
     }
 
@@ -136,7 +151,7 @@ export function ActivityEditModal({ activity, vehicle, onClose }: ActivityEditMo
     try {
       await vehicleService.updateActivity(activity.id, {
         document_no: documentNo.trim() || null,
-        location: location.trim() || null,
+        location: !isMaintenanceComplete || hasLegacyMaintenanceData ? location.trim() || null : null,
         details: details.trim() || null,
         ...(isMaintenanceActivity
           ? {
@@ -164,7 +179,7 @@ export function ActivityEditModal({ activity, vehicle, onClose }: ActivityEditMo
       title={`แก้ไขข้อมูลประวัติ (${activity.activity_code})`}
       subtitle={activity.activity_label_th}
       icon="fa-pen-to-square"
-      size={isMaintenanceActivity ? 'lg' : 'md'}
+      size={showFullMaintenanceFields ? 'lg' : 'md'}
       preventBackdropClose={saving}
       footer={
         <>
@@ -211,9 +226,13 @@ export function ActivityEditModal({ activity, vehicle, onClose }: ActivityEditMo
           )}
         </div>
 
-        <div className={isMaintenanceActivity ? 'grid grid-cols-1 sm:grid-cols-2 gap-3.5' : 'space-y-4'}>
+        <div className={showFullMaintenanceFields ? 'grid grid-cols-1 sm:grid-cols-2 gap-3.5' : 'space-y-4'}>
           <div>
-            <label className="bma-label">เลขที่เอกสาร / ใบอนุญาต / เล่มอ้างอิง</label>
+            <label className="bma-label">
+              {isMaintenanceComplete
+                ? 'เลขที่เอกสาร / ใบเสร็จ / หนังสืออ้างอิง'
+                : 'เลขที่เอกสาร / ใบอนุญาต / เล่มอ้างอิง'}
+            </label>
             <input
               type="text"
               value={documentNo}
@@ -222,7 +241,7 @@ export function ActivityEditModal({ activity, vehicle, onClose }: ActivityEditMo
             />
           </div>
 
-          {isMaintenanceActivity && (
+          {showFullMaintenanceFields && (
             <div>
               <label className="bma-label">เลขระยะทางเมื่อเข้าซ่อม (กม.)</label>
               <input
@@ -237,119 +256,121 @@ export function ActivityEditModal({ activity, vehicle, onClose }: ActivityEditMo
             </div>
           )}
 
-          <div className={isMaintenanceActivity ? 'sm:col-span-2' : ''}>
-            <label className="bma-label">
-              {isMaintenanceActivity ? 'สถานที่ซ่อม' : 'สถานที่ (ถ้ามี)'}
-            </label>
-            <input
-              type="text"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder={isMaintenanceActivity ? 'ระบุชื่ออู่ซ่อม ศูนย์บริการ หรือกองโรงงานช่างกล...' : undefined}
-              className="bma-input"
-            />
-          </div>
-        </div>
-
-        {isMaintenanceActivity && (
-          <>
-            <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42]/60 p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-extrabold text-[#6D28D9] dark:text-violet-300 flex items-center gap-2">
-                  <i className="fa-solid fa-wrench" />
-                  {activity.activity_type === 'MAINTENANCE_COMPLETE'
-                    ? 'รายการซ่อม + ราคา (ทางเลือก กรณีสรุปค่าใช้จ่ายจริง)'
-                    : 'รายการซ่อม + ราคา (สามารถกดเพิ่มได้หลายรายการ)'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setRepairItems((prev) => [...prev, createEmptyRepairItem(prev.length)])
-                  }
-                  className="bma-btn-outline text-xs py-1 px-2.5 border-violet-400/50 text-[#6D28D9] dark:text-violet-300"
-                >
-                  <i className="fa-solid fa-plus" />
-                  <span>เพิ่มรายการซ่อม</span>
-                </button>
-              </div>
-
-              {repairItems.length === 0 ? (
-                <p className="text-xs text-slate-400 text-center py-2.5 rounded-xl border border-dashed border-[#D8C7F7] dark:border-[#4C3985]">
-                  ยังไม่มีรายการซ่อม — กดปุ่ม &ldquo;+ เพิ่มรายการซ่อม&rdquo; เพื่อบันทึกรายการและราคาสำหรับแบบ 6
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {repairItems.map((item, idx) => (
-                    <div
-                      key={item.key}
-                      className="grid grid-cols-1 sm:grid-cols-[1fr_150px_auto] gap-2 items-center"
-                    >
-                      <input
-                        type="text"
-                        aria-label={`รายการซ่อมแถวที่ ${idx + 1}`}
-                        value={item.description}
-                        onChange={(e) =>
-                          setRepairItems((prev) =>
-                            prev.map((row, i) =>
-                              i === idx ? { ...row, description: e.target.value } : row
-                            )
-                          )
-                        }
-                        placeholder={`รายการซ่อมที่ ${idx + 1}`}
-                        className="bma-input text-xs"
-                      />
-                      <input
-                        type="number"
-                        aria-label={`ราคาแถวที่ ${idx + 1} (บาท)`}
-                        min={0}
-                        step="0.01"
-                        value={item.amount}
-                        onChange={(e) =>
-                          setRepairItems((prev) =>
-                            prev.map((row, i) =>
-                              i === idx ? { ...row, amount: e.target.value } : row
-                            )
-                          )
-                        }
-                        placeholder="ราคา (บาท)"
-                        className="bma-input text-xs text-right"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setRepairItems((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        aria-label={`ลบรายการซ่อมแถวที่ ${idx + 1}`}
-                        className="w-8 h-8 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center text-xs justify-self-end"
-                      >
-                        <i className="fa-solid fa-trash-can" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="pt-2 border-t border-[#E4DCF5] dark:border-[#3B2D66] flex items-center justify-between text-xs">
-                <span className="font-semibold text-slate-600 dark:text-slate-300">
-                  ยอดรวมค่าซ่อม ({repairItems.filter((r) => r.description.trim() || r.amount.trim()).length} รายการ)
-                </span>
-                <span className="font-extrabold text-[#6D28D9] dark:text-violet-300">
-                  รวมเป็นเงิน {formatBaht(repairItemsTotal)} บาท
-                </span>
-              </div>
-            </div>
-
-            <div>
-              <label className="bma-label">หมายเหตุ (สำหรับแบบ 6 - ทางเลือก)</label>
+          {(!isMaintenanceComplete || hasLegacyMaintenanceData) && (
+            <div className={showFullMaintenanceFields ? 'sm:col-span-2' : ''}>
+              <label className="bma-label">
+                {showFullMaintenanceFields ? 'สถานที่ซ่อม' : 'สถานที่ (ถ้ามี)'}
+              </label>
               <input
                 type="text"
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-                placeholder="เช่น ซ่อมตามรอบระยะทาง / เปลี่ยนอะไหล่แท้..."
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                placeholder={showFullMaintenanceFields ? 'ระบุชื่ออู่ซ่อม ศูนย์บริการ หรือกองโรงงานช่างกล...' : undefined}
                 className="bma-input"
               />
             </div>
-          </>
+          )}
+        </div>
+
+        {showFullMaintenanceFields && (
+          <div className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-[#FAF8FF] dark:bg-[#251C42]/60 p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold text-[#6D28D9] dark:text-violet-300 flex items-center gap-2">
+                <i className="fa-solid fa-wrench" />
+                {isMaintenanceComplete
+                  ? 'รายการซ่อม + ราคา (ข้อมูลเดิม)'
+                  : 'รายการซ่อม + ราคา (สามารถกดเพิ่มได้หลายรายการ)'}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setRepairItems((prev) => [...prev, createEmptyRepairItem(prev.length)])
+                }
+                className="bma-btn-outline text-xs py-1 px-2.5 border-violet-400/50 text-[#6D28D9] dark:text-violet-300"
+              >
+                <i className="fa-solid fa-plus" />
+                <span>เพิ่มรายการซ่อม</span>
+              </button>
+            </div>
+
+            {repairItems.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-2.5 rounded-xl border border-dashed border-[#D8C7F7] dark:border-[#4C3985]">
+                ยังไม่มีรายการซ่อม — กดปุ่ม &ldquo;+ เพิ่มรายการซ่อม&rdquo; เพื่อบันทึกรายการและราคาสำหรับแบบ 6
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {repairItems.map((item, idx) => (
+                  <div
+                    key={item.key}
+                    className="grid grid-cols-1 sm:grid-cols-[1fr_150px_auto] gap-2 items-center"
+                  >
+                    <input
+                      type="text"
+                      aria-label={`รายการซ่อมแถวที่ ${idx + 1}`}
+                      value={item.description}
+                      onChange={(e) =>
+                        setRepairItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, description: e.target.value } : row
+                          )
+                        )
+                      }
+                      placeholder={`รายการซ่อมที่ ${idx + 1}`}
+                      className="bma-input text-xs"
+                    />
+                    <input
+                      type="number"
+                      aria-label={`ราคาแถวที่ ${idx + 1} (บาท)`}
+                      min={0}
+                      step="0.01"
+                      value={item.amount}
+                      onChange={(e) =>
+                        setRepairItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx ? { ...row, amount: e.target.value } : row
+                          )
+                        )
+                      }
+                      placeholder="ราคา (บาท)"
+                      className="bma-input text-xs text-right"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRepairItems((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      aria-label={`ลบรายการซ่อมแถวที่ ${idx + 1}`}
+                      className="w-8 h-8 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center text-xs justify-self-end"
+                    >
+                      <i className="fa-solid fa-trash-can" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-[#E4DCF5] dark:border-[#3B2D66] flex items-center justify-between text-xs">
+              <span className="font-semibold text-slate-600 dark:text-slate-300">
+                ยอดรวมค่าซ่อม ({repairItems.filter((r) => r.description.trim() || r.amount.trim()).length} รายการ)
+              </span>
+              <span className="font-extrabold text-[#6D28D9] dark:text-violet-300">
+                รวมเป็นเงิน {formatBaht(repairItemsTotal)} บาท
+              </span>
+            </div>
+          </div>
+        )}
+
+        {isMaintenanceActivity && (
+          <div>
+            <label className="bma-label">หมายเหตุ (สำหรับแบบ 6 - ทางเลือก)</label>
+            <input
+              type="text"
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+              placeholder="เช่น ซ่อมตามรอบระยะทาง / เปลี่ยนอะไหล่แท้..."
+              className="bma-input"
+            />
+          </div>
         )}
 
         <div>

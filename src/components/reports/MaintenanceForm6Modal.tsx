@@ -121,7 +121,7 @@ export function MaintenanceForm6Modal({
       }
     >
       {vehicle && (
-        <div className="space-y-4">
+        <div className="space-y-4 font-['Sarabun',sans-serif]">
           {/* Official แบบ ๖ Vehicle Header Card */}
           <div className="rounded-2xl bg-[#FAF8FF] dark:bg-[#251C42]/70 border border-[#E4DCF5] dark:border-[#3B2D66] p-4 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -275,13 +275,13 @@ export function MaintenanceForm6Modal({
                                   <>
                                     <td
                                       rowSpan={itemCount}
-                                      className="p-2.5 text-center align-top font-mono font-semibold text-slate-700 dark:text-slate-200 border-r border-b border-[#C4B5FD]/80 dark:border-[#4C3B80]"
+                                      className="p-2.5 text-center align-top font-semibold text-slate-700 dark:text-slate-200 border-r border-b border-[#C4B5FD]/80 dark:border-[#4C3B80]"
                                     >
                                       {toThaiDigits(entry.seq, useThaiNumerals)}
                                     </td>
                                     <td
                                       rowSpan={itemCount}
-                                      className="p-2.5 text-right align-top font-mono text-slate-700 dark:text-slate-200 whitespace-nowrap border-r border-b border-[#C4B5FD]/80 dark:border-[#4C3B80]"
+                                      className="p-2.5 text-right align-top text-slate-700 dark:text-slate-200 whitespace-nowrap border-r border-b border-[#C4B5FD]/80 dark:border-[#4C3B80]"
                                     >
                                       {odoText}
                                     </td>
@@ -294,12 +294,12 @@ export function MaintenanceForm6Modal({
                                   {toThaiDigits(item.description || '-', useThaiNumerals)}
                                 </td>
                                 <td
-                                  className={`p-2.5 text-right align-top font-mono font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap border-r border-[#E4DCF5] dark:border-[#3B2D66] ${itemBorder}`}
+                                  className={`p-2.5 text-right align-top font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap border-r border-[#E4DCF5] dark:border-[#3B2D66] ${itemBorder}`}
                                 >
                                   {toThaiDigits(baht, useThaiNumerals)}
                                 </td>
                                 <td
-                                  className={`p-2.5 text-center align-top font-mono text-slate-700 dark:text-slate-200 whitespace-nowrap border-r border-[#E4DCF5] dark:border-[#3B2D66] ${itemBorder}`}
+                                  className={`p-2.5 text-center align-top text-slate-700 dark:text-slate-200 whitespace-nowrap border-r border-[#E4DCF5] dark:border-[#3B2D66] ${itemBorder}`}
                                 >
                                   {toThaiDigits(satang, useThaiNumerals)}
                                 </td>
@@ -343,10 +343,10 @@ export function MaintenanceForm6Modal({
                       >
                         รวมค่าซ่อมบำรุงทั้งสิ้น
                       </td>
-                      <td className="p-2.5 text-right font-mono whitespace-nowrap border-r border-[#E4DCF5] dark:border-[#3B2D66] text-[#5B21B6] dark:text-violet-300">
+                      <td className="p-2.5 text-right whitespace-nowrap border-r border-[#E4DCF5] dark:border-[#3B2D66] text-[#5B21B6] dark:text-violet-300">
                         {toThaiDigits(totalParts.baht, useThaiNumerals)}
                       </td>
-                      <td className="p-2.5 text-center font-mono whitespace-nowrap border-r border-[#E4DCF5] dark:border-[#3B2D66] text-[#5B21B6] dark:text-violet-300">
+                      <td className="p-2.5 text-center whitespace-nowrap border-r border-[#E4DCF5] dark:border-[#3B2D66] text-[#5B21B6] dark:text-violet-300">
                         {toThaiDigits(totalParts.satang, useThaiNumerals)}
                       </td>
                       <td

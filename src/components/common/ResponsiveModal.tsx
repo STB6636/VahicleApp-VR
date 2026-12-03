@@ -11,6 +11,8 @@ export interface ResponsiveModalProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   preventBackdropClose?: boolean;
+  panelClassName?: string;
+  bodyClassName?: string;
 }
 
 const SIZE_CLASSES: Record<NonNullable<ResponsiveModalProps['size']>, string> = {
@@ -35,6 +37,8 @@ export function ResponsiveModal({
   children,
   footer,
   preventBackdropClose = false,
+  panelClassName,
+  bodyClassName,
 }: ResponsiveModalProps) {
   const modalId = useId();
   const [stackIndex, setStackIndex] = useState(0);
@@ -71,6 +75,14 @@ export function ResponsiveModal({
 
   if (!open || typeof document === 'undefined') return null;
 
+  const hasBaseMaxHeight = Boolean(panelClassName && /(?:^|\s)max-h-/.test(panelClassName));
+  const hasSmMaxHeight = Boolean(panelClassName && /(?:^|\s)sm:max-h-/.test(panelClassName));
+  const panelHeightClass = hasBaseMaxHeight
+    ? ''
+    : hasSmMaxHeight
+      ? 'max-h-[94dvh]'
+      : 'max-h-[94dvh] sm:max-h-[90dvh]';
+
   return createPortal(
     <div
       role="dialog"
@@ -85,7 +97,7 @@ export function ResponsiveModal({
       className="fixed inset-0 flex items-end sm:items-center justify-center bg-slate-950/65 backdrop-blur-xs p-0 sm:p-4"
     >
       <div
-        className={`w-full ${SIZE_CLASSES[size]} max-h-[94dvh] sm:max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] shadow-2xl overflow-hidden`}
+        className={`w-full ${SIZE_CLASSES[size]} ${panelHeightClass} ${panelClassName ?? ''} flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] shadow-2xl overflow-hidden`}
       >
         <div className="px-5 py-4 bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#A78BFA] border-b-2 border-[#F6DE51] text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -110,7 +122,7 @@ export function ResponsiveModal({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">{children}</div>
+        <div className={bodyClassName ?? 'flex-1 overflow-y-auto p-5'}>{children}</div>
 
         {footer && (
           <div className="px-5 py-3.5 bg-[#FAF8FF] dark:bg-[#251C42] border-t border-[#E4DCF5] dark:border-[#3B2D66] flex items-center justify-end gap-2 shrink-0">

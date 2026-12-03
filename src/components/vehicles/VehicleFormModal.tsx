@@ -1125,6 +1125,8 @@ export function VehicleFormModal({
       }
       icon={isOther ? selectedType?.icon_name || 'fa-anchor' : isVessel ? 'fa-ship' : 'fa-car-side'}
       size="xl"
+      panelClassName="h-[92dvh] sm:h-[680px] sm:max-h-[90dvh]"
+      bodyClassName="flex-1 min-h-0 flex flex-col overflow-hidden"
       preventBackdropClose={submitting || isUploadingPhotos}
       footer={
         <>
@@ -1148,67 +1150,72 @@ export function VehicleFormModal({
         </>
       }
     >
-      <form id="vehicle-form-root" onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-4">
-        {isUnassignedAdmin && (
-          <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
-            <i className="fa-solid fa-triangle-exclamation mt-0.5" />
-            <span>
-              บัญชี <strong>Admin</strong> ของท่านยังไม่ได้รับการกำหนดขอบเขตสังกัด (สำนักงาน/กอง หรือ ส่วน/ฝ่าย) ในระบบ Portal SSO-VR จึงยังไม่สามารถบันทึกข้อมูลยานพาหนะได้
-            </span>
-          </div>
-        )}
+      <form id="vehicle-form-root" onSubmit={handleSubmit(onSubmit, onInvalid)} className="flex-1 min-h-0 flex flex-col">
+        {/* Top Pinned Section: Warnings / Errors + 3-Tab Navigation Bar */}
+        <div className="shrink-0 px-5 pt-4 pb-3 space-y-3 border-b border-[#E4DCF5]/70 dark:border-[#3B2D66]/70">
+          {isUnassignedAdmin && (
+            <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
+              <i className="fa-solid fa-triangle-exclamation mt-0.5" />
+              <span>
+                บัญชี <strong>Admin</strong> ของท่านยังไม่ได้รับการกำหนดขอบเขตสังกัด (สำนักงาน/กอง หรือ ส่วน/ฝ่าย) ในระบบ Portal SSO-VR จึงยังไม่สามารถบันทึกข้อมูลยานพาหนะได้
+              </span>
+            </div>
+          )}
 
-        {formError && (
-          <div className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2.5">
-            <i className="fa-solid fa-circle-exclamation mt-0.5" />
-            <span>{formError}</span>
-          </div>
-        )}
+          {formError && (
+            <div className="rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2.5">
+              <i className="fa-solid fa-circle-exclamation mt-0.5" />
+              <span>{formError}</span>
+            </div>
+          )}
 
-        {/* 3-Tab Navigation Bar */}
-        <div
-          role="tablist"
-          aria-label="หมวดหมู่แบบฟอร์มยานพาหนะ"
-          className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 rounded-2xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-1.5"
-        >
-          {FORM_TABS.map((tab, idx) => {
-            const isActive = activeTab === tab.id;
-            const hasErr = tabHasError[tab.id];
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveTab(tab.id)}
-                className={`relative flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition ${
-                  isActive
-                    ? 'bg-[#6D28D9] text-white shadow-sm'
-                    : 'text-slate-600 dark:text-violet-200 hover:bg-violet-100/70 dark:hover:bg-[#3B2D66]/60'
-                }`}
-              >
-                <span
-                  className={`w-5 h-5 rounded-full text-[11px] font-extrabold inline-flex items-center justify-center shrink-0 ${
+          {/* 3-Tab Navigation Bar */}
+          <div
+            role="tablist"
+            aria-label="หมวดหมู่แบบฟอร์มยานพาหนะ"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 rounded-2xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-1.5"
+          >
+            {FORM_TABS.map((tab, idx) => {
+              const isActive = activeTab === tab.id;
+              const hasErr = tabHasError[tab.id];
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition ${
                     isActive
-                      ? 'bg-white/20 text-white'
-                      : 'bg-violet-100 dark:bg-violet-900/50 text-[#6D28D9] dark:text-violet-300'
+                      ? 'bg-[#6D28D9] text-white shadow-sm'
+                      : 'text-slate-600 dark:text-violet-200 hover:bg-violet-100/70 dark:hover:bg-[#3B2D66]/60'
                   }`}
                 >
-                  {idx + 1}
-                </span>
-                <i className={`fa-solid ${tab.icon} text-[11px]`} />
-                <span className="truncate">{tab.label}</span>
-                {hasErr && (
                   <span
-                    className="w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#251C42] shrink-0"
-                    title="มีข้อมูลที่ต้องแก้ไขในแท็บนี้"
-                  />
-                )}
-              </button>
-            );
-          })}
+                    className={`w-5 h-5 rounded-full text-[11px] font-extrabold inline-flex items-center justify-center shrink-0 ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-violet-100 dark:bg-violet-900/50 text-[#6D28D9] dark:text-violet-300'
+                    }`}
+                  >
+                    {idx + 1}
+                  </span>
+                  <i className={`fa-solid ${tab.icon} text-[11px]`} />
+                  <span className="truncate">{tab.label}</span>
+                  {hasErr && (
+                    <span
+                      className="w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#251C42] shrink-0"
+                      title="มีข้อมูลที่ต้องแก้ไขในแท็บนี้"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
+        {/* Scrollable Tab Content Section */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
         {/* ================================================================= */}
         {/* TAB 1: ข้อมูลหลักและทะเบียน (basic)                                 */}
         {/* ================================================================= */}
@@ -2465,6 +2472,7 @@ export function VehicleFormModal({
               className="bma-input"
             />
           </div>
+        </div>
         </div>
       </form>
     </ResponsiveModal>

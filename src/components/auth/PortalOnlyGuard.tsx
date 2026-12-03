@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore, isVehicleAdminOrAbove, isVehicleSuperAdmin } from '@/stores/useAuthStore';
 import { verifyExistingPortalSession, USER_ROLE_CLOSED_MESSAGE } from '@/services/ssoAuthService';
 import { extractSsoTokenFromLocation } from '@/lib/portalClient';
+import { SsoLoadingScreen } from '@/components/common/SsoLoadingScreen';
 
 interface PortalOnlyGuardProps {
   children: React.ReactNode;
@@ -45,17 +46,7 @@ export function PortalOnlyGuard({
   }
 
   if (!hydrated) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F5F2FB] dark:bg-[#120D1F] text-slate-700 dark:text-slate-200 px-4">
-        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#5B21B6] to-[#7C3AED] text-white flex items-center justify-center shadow-lg mb-4 animate-pulse">
-          <i className="fa-solid fa-shield-halved text-2xl text-[#F6DE51]" />
-        </div>
-        <p className="font-bold text-base">กำลังตรวจสอบสิทธิ์จาก Portal SSO-VR...</p>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          ระบบตรวจสอบการยืนยันตัวตนแบบ Single Sign-On
-        </p>
-      </div>
-    );
+    return <SsoLoadingScreen />;
   }
 
   if (!ssoVerified || !user) {

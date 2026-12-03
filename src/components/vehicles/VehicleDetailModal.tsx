@@ -9,12 +9,18 @@ import {
   getDrivePhotoThumbUrl,
   printVehiclePhotos,
 } from '@/components/vehicles/VehiclePhotoLightbox';
+import { VehicleActivitiesAllModal } from '@/components/vehicles/VehicleActivitiesAllModal';
 import { vehicleService } from '@/services/vehicleService';
 import { useAppSettings } from '@/hooks/useAppSettings';
 import { QUERY_KEYS } from '@/lib/queryClient';
 import { formatThaiDate, formatThaiDateTime } from '@/lib/thaiDate';
 import { formatVehicleCaretakerPositionLevel } from '@/lib/caretakerFormatter';
-import { formatAssetCodeDisplay, resolveVehiclePhotoUrls } from '@/lib/vehicleFormUtils';
+import {
+  formatAssetCodeDisplay,
+  formatConsolidatedOrg,
+  resolveVehiclePhotoUrls,
+} from '@/lib/vehicleFormUtils';
+import { printVehicleActivitiesReport } from '@/lib/printVehicleActivities';
 import { useAuthStore, isVehicleSuperAdmin } from '@/stores/useAuthStore';
 import type {
   ActivityTypeCode,
@@ -130,17 +136,20 @@ export function VehicleDetailModal({
 
   const [activeTab, setActiveTab] = useState<DetailTabKey>('general');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [allActivitiesOpen, setAllActivitiesOpen] = useState(false);
   const [isPrintingAlbum, setIsPrintingAlbum] = useState(false);
+  const [isPrintingActivities, setIsPrintingActivities] = useState(false);
 
-  // Reset tab & lightbox state whenever a different vehicle is opened
+  // Reset tab, lightbox & nested activities modal state whenever a different vehicle is opened
   useEffect(() => {
     setActiveTab('general');
     setLightboxIndex(null);
+    setAllActivitiesOpen(false);
   }, [vehicle?.id]);
 
   const { data: activities = [], isLoading: loadingHistory } = useQuery({
-    queryKey: QUERY_KEYS.activities(vehicle?.id, 100),
-    queryFn: () => vehicleService.listRecentActivities(100, vehicle?.id),
+    queryKey: QUERY_KEYS.activities(vehicle?.id, 500),
+    queryFn: () => vehicleService.listRecentActivities(500, vehicle?.id),
     enabled: Boolean(vehicle?.id),
   });
 
@@ -198,6 +207,39 @@ export function VehicleDetailModal({
   const profileTitle = buildProfileTitle(vehicle);
   const profileSubtitle = buildProfileSubtitle(vehicle);
 
+  const consolidatedOrg = formatConsolidatedOrg(vehicle);
+  const plateWithProvince = [vehicle.license_plate?.trim(), vehicle.province?.trim()]
+    .filter(Boolean)
+    .join(' ');
+  const brandModelBase = [vehicle.brand?.trim(), vehicle.model?.trim()].filter(Boolean).join(' ');
+  const specExtras = [
+    vehicle.model_year != null ? `ปี ${vehicle.model_year}` : '',
+    vehicle.engine_cc != null ? `${vehicle.engine_cc.toLocaleString('th-TH')} CC` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const brandModelSummary = brandModelBase
+    ? specExtras
+      ? `${brandModelBase} (${specExtras})`
+      : brandModelBase
+    : specExtras || null;
+  const typeWithUsage = [vehicle.vehicle_type_name?.trim(), usageTypeLabel]
+    .filter(Boolean)
+    .join(' · ');
+  const caretakerFullDisplay = vehicle.caretaker_name?.trim()
+    ? caretakerPosLevel
+      ? `${vehicle.caretaker_name.trim()} (${caretakerPosLevel})`
+      : vehicle.caretaker_name.trim()
+    : null;
+  const priceDisplay =
+    vehicle.price != null ? `${Number(vehicle.price).toLocaleString('th-TH')} บาท` : null;
+  const acquisitionDisplay = formatThaiDate(vehicle.acquisition_date, 'long') || null;
+  const disposalDisplay =
+    status === 'DISPOSED' || vehicle.disposal_date
+      ? formatThaiDate(vehicle.disposal_date, 'long') || '-'
+      : null;
+  const latestTwoActivities = activities.slice(0, 2);
+
   const handlePrintAllPhotos = async () => {
     if (photos.length === 0 || isPrintingAlbum) return;
     setIsPrintingAlbum(true);
@@ -209,6 +251,21 @@ export function VehicleDetailModal({
       });
     } finally {
       setIsPrintingAlbum(false);
+    }
+  };
+
+  const handlePrintActivitiesReport = async () => {
+    if (isPrintingActivities) return;
+    setIsPrintingActivities(true);
+    try {
+      await printVehicleActivitiesReport({
+        vehicle,
+        activities,
+        reportHeaderOrg: settings.reportHeaderOrg,
+        reportHeaderSub: settings.reportHeaderSub,
+      });
+    } finally {
+      setIsPrintingActivities(false);
     }
   };
 
@@ -234,7 +291,9 @@ export function VehicleDetailModal({
               : 'fa-car-side'
         }
         size="xl"
-        preventBackdropClose={lightboxIndex !== null}
+        panelClassName="h-[92dvh] sm:h-[660px] sm:max-h-[90dvh]"
+        bodyClassName="flex-1 min-h-0 flex flex-col overflow-hidden"
+        preventBackdropClose={lightboxIndex !== null || allActivitiesOpen}
         footer={
           <>
             <button type="button" onClick={onClose} className="bma-btn-outline">
@@ -269,59 +328,58 @@ export function VehicleDetailModal({
           </>
         }
       >
-        <div className="space-y-4">
-          {/* 4-Tab Bar */}
-          <div
-            role="tablist"
-            aria-label="หมวดหมู่ข้อมูลยานพาหนะ"
-            className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-[#E4DCF5] dark:border-[#3B2D66]"
-          >
-            {tabs.map((tab) => {
-              const isActive = activeTab === tab.key;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => setActiveTab(tab.key)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-2 shrink-0 cursor-pointer ${
-                    isActive
-                      ? 'bg-[#6D28D9] text-white shadow-sm'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-[#F3EEFF] dark:hover:bg-[#251C42]'
-                  }`}
-                >
-                  <i className={`fa-solid ${tab.icon}`} />
-                  <span>{tab.label}</span>
-                  {typeof tab.count === 'number' && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
-                        isActive
-                          ? 'bg-white/20 text-white'
-                          : 'bg-[#EDE9FE] dark:bg-[#3B2D66] text-[#6D28D9] dark:text-violet-200'
-                      }`}
-                    >
-                      {tab.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+        {/* Pinned 4-Tab Bar */}
+        <div
+          role="tablist"
+          aria-label="หมวดหมู่ข้อมูลยานพาหนะ"
+          className="shrink-0 px-5 pt-3 pb-2 border-b border-[#E4DCF5] dark:border-[#3B2D66] flex items-center gap-1.5 overflow-x-auto"
+        >
+          {tabs.map((tab) => {
+            const isActive = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveTab(tab.key)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition inline-flex items-center gap-2 shrink-0 cursor-pointer ${
+                  isActive
+                    ? 'bg-[#6D28D9] text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-[#F3EEFF] dark:hover:bg-[#251C42]'
+                }`}
+              >
+                <i className={`fa-solid ${tab.icon}`} />
+                <span>{tab.label}</span>
+                {typeof tab.count === 'number' && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[#EDE9FE] dark:bg-[#3B2D66] text-[#6D28D9] dark:text-violet-200'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
 
-          {/* TAB 1: ข้อมูลทั่วไป (Resume Layout) */}
+        {/* Scrollable Tab Content Pane */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
+          {/* TAB 1: ข้อมูลทั่วไป (Compact Resume Layout) */}
           {activeTab === 'general' && (
-            <div className="space-y-4">
-              {/* Status Summary Banner */}
-              <div className="rounded-2xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">สถานะปัจจุบัน</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <VehicleStatusBadge status={status} />
-                    {typeof days === 'number' &&
-                      Number.isFinite(days) &&
-                      status !== 'DISPOSED' &&
-                      status !== 'DECOMMISSIONED' && (
+            <div className="space-y-3">
+              {/* Compact Status + Expiry Strip */}
+              <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <VehicleStatusBadge status={status} />
+                  {typeof days === 'number' &&
+                    Number.isFinite(days) &&
+                    status !== 'DISPOSED' &&
+                    status !== 'DECOMMISSIONED' && (
                       <span
                         className={`text-xs font-bold ${
                           days < 0
@@ -338,137 +396,112 @@ export function VehicleDetailModal({
                             : `คงเหลือ ${days} วัน`}
                       </span>
                     )}
-                  </div>
                 </div>
 
-                <div className="text-right">
-                  <p className="text-xs text-slate-500 dark:text-slate-400">วันสิ้นอายุล่าสุด</p>
-                  <p className="text-base font-extrabold text-slate-800 dark:text-white">
+                <div className="flex items-baseline gap-1.5 text-xs">
+                  <span className="text-slate-500 dark:text-slate-400">วันสิ้นอายุล่าสุด:</span>
+                  <span className="font-extrabold text-slate-800 dark:text-white">
                     {formatThaiDate(vehicle.current_expiry_date, 'long') || '-'}
-                  </p>
+                  </span>
                 </div>
               </div>
 
-              {/* Card 1: ข้อมูลเฉพาะยานพาหนะ / ทรัพย์สิน */}
-              <ResumeSection
-                title={
-                  isOther
-                    ? 'ข้อมูลทรัพย์สินและใบอนุญาต'
-                    : isVessel
-                      ? 'ข้อมูลเรือและใบอนุญาต'
-                      : 'ข้อมูลยานพาหนะและครุภัณฑ์'
-                }
-                icon={isOther ? 'fa-anchor' : isVessel ? 'fa-ship' : 'fa-car-side'}
-              >
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-sm">
-                  <InfoItem label="ประเภท" value={vehicle.vehicle_type_name} />
-                  {usageTypeLabel && <InfoItem label="ประเภทการใช้รถ" value={usageTypeLabel} />}
-                  {formattedAssetCode && (
-                    <InfoItem label="หมายเลขครุภัณฑ์" value={formattedAssetCode} mono />
-                  )}
-
-                  {isOther ? (
-                    <>
-                      <InfoItem label="ชื่อเสาผูกเรือ / ชื่อทรัพย์สิน" value={vehicle.asset_name} />
-                      <InfoItem label="เลขที่ใบอนุญาต" value={vehicle.license_no} />
-                      <InfoItem
+              {/* Consolidated Hairline 2-Column Resume */}
+              <div className="rounded-xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430] divide-y divide-[#EDE9FE] dark:divide-[#2F2352] overflow-hidden">
+                {isOther ? (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#EDE9FE] dark:divide-[#2F2352]">
+                      <ResumeRowCell label="ชื่อเสาผูกเรือ / ชื่อทรัพย์สิน" value={vehicle.asset_name} />
+                      <ResumeRowCell label="ประเภท" value={vehicle.vehicle_type_name} />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#EDE9FE] dark:divide-[#2F2352]">
+                      <ResumeRowCell label="เลขที่ใบอนุญาต" value={vehicle.license_no} />
+                      <ResumeRowCell
                         label="วันที่อนุญาต"
                         value={formatThaiDate(vehicle.license_issue_date, 'long')}
                       />
-                      <InfoItem
-                        label="วันสิ้นอายุใบอนุญาต"
-                        value={formatThaiDate(vehicle.current_expiry_date, 'long')}
-                      />
-                    </>
-                  ) : isVessel ? (
-                    <>
-                      <InfoItem label="ชื่อเรือ" value={vehicle.vessel_name} />
-                      <InfoItem label="เลขที่ใบอนุญาตเรือ" value={vehicle.vessel_license_no} />
-                      <InfoItem
-                        label="ราคา"
-                        value={
-                          vehicle.price != null
-                            ? `${Number(vehicle.price).toLocaleString('th-TH')} บาท`
-                            : null
-                        }
-                      />
-                    </>
-                  ) : (
-                    <>
-                      <InfoItem label="หมายเลขทะเบียน" value={vehicle.license_plate} />
-                      <InfoItem label="จังหวัด" value={vehicle.province} />
-                      <InfoItem label="ยี่ห้อ (Brand)" value={vehicle.brand} />
-                      <InfoItem label="รุ่น (Model)" value={vehicle.model} />
-                      <InfoItem
-                        label="ปีที่จดทะเบียน"
-                        value={vehicle.model_year != null ? String(vehicle.model_year) : null}
-                      />
-                      <InfoItem
-                        label="ความจุกระบอกสูบ (CC)"
-                        value={
-                          vehicle.engine_cc != null
-                            ? `${vehicle.engine_cc.toLocaleString('th-TH')} CC`
-                            : null
-                        }
-                      />
-                      <InfoItem
-                        label="ราคา"
-                        value={
-                          vehicle.price != null
-                            ? `${Number(vehicle.price).toLocaleString('th-TH')} บาท`
-                            : null
-                        }
-                      />
-                    </>
-                  )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#EDE9FE] dark:divide-[#2F2352]">
+                      <ResumeRowCell label="หมายเลขครุภัณฑ์" value={formattedAssetCode} mono />
+                      <ResumeRowCell label="วันที่ได้มา" value={acquisitionDisplay} />
+                    </div>
+                  </>
+                ) : isVessel ? (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#EDE9FE] dark:divide-[#2F2352]">
+                      <ResumeRowCell label="ชื่อเรือ" value={vehicle.vessel_name} />
+                      <ResumeRowCell label="ประเภท" value={vehicle.vehicle_type_name} />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#EDE9FE] dark:divide-[#2F2352]">
+                      <ResumeRowCell label="เลขที่ใบอนุญาตเรือ" value={vehicle.vessel_license_no} />
+                      <ResumeRowCell label="หมายเลขครุภัณฑ์" value={formattedAssetCode} mono />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#EDE9FE] dark:divide-[#2F2352]">
+                      <ResumeRowCell label="ราคา" value={priceDisplay} />
+                      <ResumeRowCell label="วันที่ได้มา" value={acquisitionDisplay} />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#EDE9FE] dark:divide-[#2F2352]">
+                      <ResumeRowCell label="หมายเลขทะเบียน" value={plateWithProvince} />
+                      <ResumeRowCell label="ประเภท" value={typeWithUsage} />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#EDE9FE] dark:divide-[#2F2352]">
+                      <ResumeRowCell label="ยี่ห้อ / รุ่น" value={brandModelSummary} />
+                      <ResumeRowCell label="หมายเลขครุภัณฑ์" value={formattedAssetCode} mono />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[#EDE9FE] dark:divide-[#2F2352]">
+                      <ResumeRowCell label="ราคา" value={priceDisplay} />
+                      <ResumeRowCell label="วันที่ได้มา" value={acquisitionDisplay} />
+                    </div>
+                  </>
+                )}
 
-                  <InfoItem
-                    label="วันที่ได้มา"
-                    value={formatThaiDate(vehicle.acquisition_date, 'long')}
-                  />
-                  {(status === 'DISPOSED' || vehicle.disposal_date) && (
-                    <InfoItem
-                      label="วันที่จำหน่าย"
-                      value={formatThaiDate(vehicle.disposal_date, 'long')}
-                      danger
-                    />
-                  )}
-                </div>
-              </ResumeSection>
+                {disposalDisplay && (
+                  <ResumeRowCell label="วันที่จำหน่าย" value={disposalDisplay} danger />
+                )}
 
-              {/* Card 2: หน่วยงานสังกัดและผู้ดูแล */}
-              <ResumeSection title="หน่วยงานสังกัดและผู้ดูแล" icon="fa-building-user">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-sm">
-                  <InfoItem label="สำนักงาน (Lv2)" value={vehicle.office_name} />
-                  <InfoItem label="ฝ่าย / ส่วน (Lv3)" value={vehicle.department_name} />
-                  <InfoItem label="กลุ่มงาน (Lv4)" value={vehicle.division_name} />
-                  <InfoItem label="ผู้ดูแลยานพาหนะ" value={vehicle.caretaker_name} />
-                  <InfoItem label="ตำแหน่งและระดับผู้ดูแล" value={caretakerPosLevel} />
-                </div>
-              </ResumeSection>
+                <ResumeRowCell label="สังกัด" value={consolidatedOrg} />
+                <ResumeRowCell label="ผู้ดูแล" value={caretakerFullDisplay} />
 
-              {/* Card 3: รายการเรือที่ผูก (เฉพาะ OTHER / เสาผูกเรือ) */}
+                {vehicle.remarks && (
+                  <div className="px-3.5 py-2">
+                    <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      หมายเหตุ
+                    </p>
+                    <p className="text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap mt-0.5 leading-snug">
+                      {vehicle.remarks}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Compact Linked Vessels (เฉพาะ OTHER / เสาผูกเรือ) */}
               {isOther && (
-                <ResumeSection
-                  title={`รายการเรือที่ผูก (${linkedVessels.length} ลำ)`}
-                  icon="fa-ship"
-                >
+                <div className="rounded-xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430] overflow-hidden">
+                  <div className="px-3.5 py-2 bg-[#FAF8FF] dark:bg-[#251C42]/70 border-b border-[#EDE9FE] dark:border-[#2F2352] flex items-center justify-between text-xs font-extrabold text-slate-700 dark:text-slate-200">
+                    <span className="flex items-center gap-1.5">
+                      <i className="fa-solid fa-ship text-[#6D28D9] dark:text-violet-300" />
+                      <span>รายการเรือที่ผูก ({linkedVessels.length} ลำ)</span>
+                    </span>
+                  </div>
                   {linkedVessels.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-3 text-center rounded-xl border border-dashed border-[#E4DCF5] dark:border-[#3B2D66]">
+                    <p className="text-xs text-slate-400 py-3 text-center">
                       ยังไม่มีรายการเรือที่ผูกกับเสาผูกเรือนี้
                     </p>
                   ) : (
-                    <div className="divide-y divide-violet-100/70 dark:divide-[#3B2D66] rounded-xl border border-[#E4DCF5] dark:border-[#3B2D66] overflow-hidden">
+                    <div className="divide-y divide-[#EDE9FE] dark:divide-[#2F2352]">
                       {linkedVessels.map((lv, idx) => {
                         const vName = lv.vessel_name || lv.vessel_name_manual || '-';
                         const vLic = lv.vessel_license_no || lv.vessel_license_no_manual || null;
                         return (
                           <div
                             key={lv.id || `lv-${idx}`}
-                            className="px-3.5 py-2.5 bg-white dark:bg-[#1B1430] flex flex-wrap items-center justify-between gap-2 text-xs"
+                            className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
                           >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="w-5 h-5 rounded-full bg-[#F3EEFF] dark:bg-violet-900/50 text-[#6D28D9] dark:text-violet-300 text-[11px] font-extrabold inline-flex items-center justify-center shrink-0">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-5 h-5 rounded-full bg-[#F3EEFF] dark:bg-violet-900/50 text-[#6D28D9] dark:text-violet-300 text-[10px] font-extrabold inline-flex items-center justify-center shrink-0">
                                 {idx + 1}
                               </span>
                               <div className="min-w-0">
@@ -501,16 +534,7 @@ export function VehicleDetailModal({
                       })}
                     </div>
                   )}
-                </ResumeSection>
-              )}
-
-              {/* Card 4: หมายเหตุ */}
-              {vehicle.remarks && (
-                <ResumeSection title="หมายเหตุ" icon="fa-note-sticky">
-                  <p className="text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
-                    {vehicle.remarks}
-                  </p>
-                </ResumeSection>
+                </div>
               )}
             </div>
           )}
@@ -673,6 +697,26 @@ export function VehicleDetailModal({
           {/* TAB 4: ประวัติกิจกรรม */}
           {activeTab === 'activities' && (
             <div className="space-y-3">
+              {/* Top Bar: Total Count + Print Activities Report */}
+              <div className="rounded-2xl bg-[#FAF8FF] dark:bg-[#251C42] border border-[#E4DCF5] dark:border-[#3B2D66] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-slate-800 dark:text-white">
+                  <i className="fa-solid fa-clock-rotate-left text-[#6D28D9] dark:text-violet-300" />
+                  <span>ประวัติกิจกรรมทั้งหมด {activities.length.toLocaleString('th-TH')} รายการ</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handlePrintActivitiesReport}
+                  disabled={loadingHistory || activities.length === 0 || isPrintingActivities}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#6D28D9] hover:bg-[#5B21B6] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-bold transition inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <i
+                    className={`fa-solid ${isPrintingActivities ? 'fa-spinner fa-spin' : 'fa-print'}`}
+                  />
+                  <span>พิมพ์รายงานกิจกรรม</span>
+                </button>
+              </div>
+
               {loadingHistory ? (
                 <div className="py-10 text-center text-xs text-slate-400 space-y-2">
                   <i className="fa-solid fa-spinner fa-spin text-base text-[#6D28D9]" />
@@ -691,16 +735,41 @@ export function VehicleDetailModal({
                   </p>
                 </div>
               ) : (
-                <div className="relative pl-6 space-y-3 before:content-[''] before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-[#E4DCF5] dark:before:bg-[#3B2D66]">
-                  {activities.map((act) => (
-                    <ActivityTimelineCard key={act.id} activity={act} />
-                  ))}
-                </div>
+                <>
+                  <div className="relative pl-6 space-y-3 before:content-[''] before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-[#E4DCF5] dark:before:bg-[#3B2D66]">
+                    {latestTwoActivities.map((act) => (
+                      <ActivityTimelineCard key={act.id} activity={act} />
+                    ))}
+                  </div>
+
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setAllActivitiesOpen(true)}
+                      className="w-full py-2.5 px-4 rounded-xl border border-[#D8C7F7] dark:border-[#4C3985] bg-[#FAF8FF] dark:bg-[#251C42] hover:bg-[#F3EEFF] dark:hover:bg-violet-950/60 text-[#6D28D9] dark:text-violet-200 text-xs font-extrabold transition inline-flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                    >
+                      <i className="fa-solid fa-list-ul" />
+                      <span>
+                        ดูรายการกิจกรรมทั้งหมด ({activities.length.toLocaleString('th-TH')} รายการ)
+                      </span>
+                      <i className="fa-solid fa-arrow-up-right-from-square text-[10px]" />
+                    </button>
+                  </div>
+                </>
               )}
             </div>
           )}
         </div>
       </ResponsiveModal>
+
+      <VehicleActivitiesAllModal
+        open={allActivitiesOpen}
+        onClose={() => setAllActivitiesOpen(false)}
+        vehicle={vehicle}
+        activities={activities}
+        onPrintReport={handlePrintActivitiesReport}
+        isPrinting={isPrintingActivities}
+      />
 
       {lightboxIndex !== null && photos.length > 0 && (
         <VehiclePhotoLightbox
@@ -715,27 +784,7 @@ export function VehicleDetailModal({
   );
 }
 
-function ResumeSection({
-  title,
-  icon,
-  children,
-}: {
-  title: string;
-  icon: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-2xl border border-[#E4DCF5] dark:border-[#3B2D66] bg-white dark:bg-[#1B1430] p-4 space-y-3">
-      <h4 className="text-xs font-extrabold text-slate-700 dark:text-slate-200 flex items-center gap-2">
-        <i className={`fa-solid ${icon} text-[#6D28D9] dark:text-violet-300`} />
-        <span>{title}</span>
-      </h4>
-      {children}
-    </section>
-  );
-}
-
-function InfoItem({
+function ResumeRowCell({
   label,
   value,
   mono = false,
@@ -747,10 +796,12 @@ function InfoItem({
   danger?: boolean;
 }) {
   return (
-    <div className="rounded-xl bg-[#FAF8FF] dark:bg-[#251C42]/70 border border-[#E4DCF5]/80 dark:border-[#3B2D66] px-3 py-2">
-      <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{label}</p>
+    <div className="px-3.5 py-2 min-w-0">
+      <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 leading-tight">
+        {label}
+      </p>
       <p
-        className={`text-xs font-bold mt-0.5 break-words ${
+        className={`text-xs font-bold mt-0.5 break-words leading-snug ${
           danger ? 'text-rose-600 dark:text-rose-400' : 'text-slate-800 dark:text-white'
         } ${mono ? 'font-mono' : ''}`}
       >

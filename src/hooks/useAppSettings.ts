@@ -2,11 +2,14 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { vehicleService } from '@/services/vehicleService';
 import { QUERY_KEYS } from '@/lib/queryClient';
+import { PORTAL_APP_CODE } from '@/lib/portalClient';
+import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient';
 import { clampMaxFileMb } from '@/services/driveBridgeService';
 import type { AppSettingRow } from '@/types/vehicle.types';
 
 export interface ParsedAppSettings {
   appDisplayName: string;
+  portalWebappName: string;
   warningDaysBefore: number;
   maxFileMb: number;
   defaultTheme: 'light' | 'dark';
@@ -41,6 +44,7 @@ export function parseAppSettings(rows: AppSettingRow[]): ParsedAppSettings {
 
   return {
     appDisplayName: rawMap.app_display_name?.trim() || 'ระบบต่อภาษีและใบอนุญาตยานพาหนะราชการ',
+    portalWebappName: '',
     warningDaysBefore: parseIntClamped(rawMap.warning_days_before, 45, 1, 365),
     maxFileMb: clampMaxFileMb(rawMap.max_file_mb, 10),
     defaultTheme: rawMap.default_theme?.trim().toLowerCase() === 'dark' ? 'dark' : 'light',
@@ -60,6 +64,22 @@ export function parseAppSettings(rows: AppSettingRow[]): ParsedAppSettings {
   };
 }
 
+async function fetchPortalWebappName(): Promise<string> {
+  if (!isSupabaseConfigured || !PORTAL_APP_CODE) return '';
+  try {
+    const { data, error } = await supabase
+      .schema('public')
+      .from('webapps')
+      .select('name')
+      .eq('app_code', PORTAL_APP_CODE)
+      .maybeSingle();
+    if (error || !data) return '';
+    return String((data as { name?: string | null }).name ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
 export function useAppSettings(enabled = true) {
   const query = useQuery({
     queryKey: QUERY_KEYS.settings,
@@ -68,7 +88,19 @@ export function useAppSettings(enabled = true) {
     staleTime: 60_000,
   });
 
-  const parsed = useMemo(() => parseAppSettings(query.data ?? []), [query.data]);
+  const portalWebappQuery = useQuery({
+    queryKey: ['portal', 'webapp_name', PORTAL_APP_CODE] as const,
+    queryFn: fetchPortalWebappName,
+    enabled: enabled && isSupabaseConfigured,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
+  const parsed = useMemo(() => {
+    const base = parseAppSettings(query.data ?? []);
+    const portalWebappName = portalWebappQuery.data?.trim() || '';
+    return portalWebappName ? { ...base, portalWebappName } : base;
+  }, [query.data, portalWebappQuery.data]);
 
   return {
     ...query,

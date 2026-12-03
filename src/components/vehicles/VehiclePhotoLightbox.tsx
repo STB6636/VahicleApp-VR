@@ -537,12 +537,12 @@ export function VehiclePhotoLightbox({
           onClose();
         }
       }}
-      className="fixed inset-0 z-[10010] bg-slate-950/92 backdrop-blur-sm flex flex-col select-none"
+      className="fixed inset-0 z-[10010] bg-black/55 backdrop-blur-xl backdrop-saturate-150 flex flex-col select-none"
     >
       {/* Top Toolbar */}
       <div
         onMouseDown={(e) => e.stopPropagation()}
-        className="px-4 sm:px-6 py-3 bg-slate-950/80 border-b border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0"
+        className="px-4 sm:px-6 py-3 bg-black/35 backdrop-blur-md border-b border-white/15 flex flex-wrap items-center justify-between gap-3 shrink-0"
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -614,7 +614,7 @@ export function VehiclePhotoLightbox({
             onClick={goPrev}
             onMouseDown={(e) => e.stopPropagation()}
             aria-label="รูปก่อนหน้า"
-            className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-black/55 hover:bg-violet-600/90 border border-white/15 text-white flex items-center justify-center transition cursor-pointer shadow-lg"
+            className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-black/40 backdrop-blur-md border border-white/20 hover:bg-violet-600/80 text-white flex items-center justify-center transition cursor-pointer shadow-lg"
           >
             <i className="fa-solid fa-chevron-left text-base" />
           </button>
@@ -637,7 +637,7 @@ export function VehiclePhotoLightbox({
             onClick={goNext}
             onMouseDown={(e) => e.stopPropagation()}
             aria-label="รูปถัดไป"
-            className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-black/55 hover:bg-violet-600/90 border border-white/15 text-white flex items-center justify-center transition cursor-pointer shadow-lg"
+            className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full bg-black/40 backdrop-blur-md border border-white/20 hover:bg-violet-600/80 text-white flex items-center justify-center transition cursor-pointer shadow-lg"
           >
             <i className="fa-solid fa-chevron-right text-base" />
           </button>
@@ -647,7 +647,7 @@ export function VehiclePhotoLightbox({
       {/* Bottom Thumbnail Strip */}
       <div
         onMouseDown={(e) => e.stopPropagation()}
-        className="px-4 py-3 bg-slate-950/85 border-t border-white/10 shrink-0"
+        className="px-4 py-3 bg-black/35 backdrop-blur-md border-t border-white/15 shrink-0"
       >
         <div className="flex items-center justify-center gap-2 overflow-x-auto pb-0.5">
           {photos.map((url, idx) => {

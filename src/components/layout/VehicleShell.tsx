@@ -482,7 +482,7 @@ export function VehicleShell() {
         </main>
 
         <footer className="px-6 py-3 text-center text-xs text-slate-500 dark:text-slate-400 border-t border-[#E4DCF5] dark:border-[#3B2D66] print:hidden">
-          {settings.appDisplayName} (Schema: <code>vehicleapp</code>) · เชื่อมต่อ Portal SSO-VR · พ.ศ. {yearBuddhist}
+          {settings.portalWebappName || settings.appDisplayName} · พ.ศ. {yearBuddhist}
         </footer>
       </div>
 

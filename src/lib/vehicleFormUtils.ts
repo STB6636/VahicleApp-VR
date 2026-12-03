@@ -149,3 +149,35 @@ export function formatVehicleEditModalTitle(v: VehicleEditModalTitleInput): stri
   const label = [v?.license_plate?.trim(), v?.province?.trim()].filter(Boolean).join(' ');
   return `แก้ไขยานพาหนะ (${label || code})`;
 }
+
+export interface ConsolidatedOrgInput {
+  division_name?: string | null;
+  department_name?: string | null;
+  office_name?: string | null;
+}
+
+/**
+ * Formats an organization path in canonical bottom-up order:
+ * `[division_name, department_name, office_name]` (กลุ่มงาน [ถ้ามี] + ส่วน/ฝ่าย + สำนักงาน/กอง).
+ * Trims empty values, deduplicates identical segments while preserving order,
+ * and returns `fallback` (`'-'`) when all segments are empty.
+ */
+export function formatConsolidatedOrg(
+  v: ConsolidatedOrgInput | null | undefined,
+  separator = ' · ',
+  fallback = '-'
+): string {
+  const rawSegments = [v?.division_name, v?.department_name, v?.office_name];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+
+  for (const seg of rawSegments) {
+    const trimmed = typeof seg === 'string' ? seg.trim() : '';
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      cleaned.push(trimmed);
+    }
+  }
+
+  return cleaned.length > 0 ? cleaned.join(separator) : fallback;
+}

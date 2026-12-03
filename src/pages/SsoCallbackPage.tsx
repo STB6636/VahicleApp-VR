@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { extractSsoTokenFromLocation, stripSsoTokenFromUrl } from '@/lib/portalClient';
 import { exchangeSsoTokenAndSignIn, PortalAuthBlockedError } from '@/services/ssoAuthService';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { SsoLoadingScreen } from '@/components/common/SsoLoadingScreen';
 
 function clearSsoTokenFromBrowserUrl(): void {
   try {
@@ -17,7 +18,7 @@ export function SsoCallbackPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const executedRef = useRef(false);
-  const [statusMessage, setStatusMessage] = useState('กำลังยืนยันตัวตนกับ Portal SSO-VR...');
+  const [statusMessage, setStatusMessage] = useState('กำลังตรวจสอบสิทธิ์การเข้าใช้งาน');
 
   useEffect(() => {
     if (executedRef.current) return;
@@ -58,20 +59,5 @@ export function SsoCallbackPage() {
     })();
   }, [location.hash, location.search, navigate]);
 
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#24124A] via-[#3B1E75] to-[#532C9E] px-4">
-      <div className="w-full max-w-md rounded-3xl bg-white/95 dark:bg-[#1B1430]/95 p-8 text-center shadow-2xl border border-violet-400/30">
-        <div className="w-16 h-16 mx-auto mb-5 rounded-2xl bg-gradient-to-br from-[#5B21B6] to-[#7C3AED] text-[#F6DE51] flex items-center justify-center shadow-lg">
-          <i className="fa-solid fa-circle-notch fa-spin text-2xl" />
-        </div>
-        <h1 className="text-lg font-extrabold text-slate-800 dark:text-white">
-          กำลังเชื่อมต่อ Portal SSO-VR
-        </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-300 mt-2">{statusMessage}</p>
-        <p className="text-xs text-slate-400 mt-4">
-          ระบบต่อภาษีและใบอนุญาตยานพาหนะราชการ
-        </p>
-      </div>
-    </div>
-  );
+  return <SsoLoadingScreen subtitle={statusMessage} />;
 }

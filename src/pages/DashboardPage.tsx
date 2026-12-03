@@ -16,26 +16,69 @@ const STATUS_CARDS: Array<{
   key: VehicleStatusCode | 'TOTAL';
   label: string;
   icon: string;
-  accent: string;
+  gradient: string;
 }> = [
-  { key: 'TOTAL', label: 'ทั้งหมด', icon: 'fa-layer-group', accent: 'text-[#6D28D9] dark:text-violet-300 bg-violet-500/12' },
-  { key: 'NORMAL', label: 'ปกติ', icon: 'fa-circle-check', accent: 'text-emerald-600 bg-emerald-500/12' },
-  { key: 'WARNING', label: 'กำลังจะหมดอายุ', icon: 'fa-clock', accent: 'text-amber-600 bg-amber-500/15' },
-  { key: 'MAINTENANCE_WARNING', label: 'ซ่อมฯ/กำลังหมดอายุ', icon: 'fa-screwdriver-wrench', accent: 'text-amber-600 bg-amber-500/15' },
-  { key: 'EXPIRED', label: 'สิ้นอายุแล้ว', icon: 'fa-circle-exclamation', accent: 'text-rose-600 bg-rose-500/15' },
-  { key: 'MAINTENANCE_EXPIRED', label: 'ซ่อมฯ/สิ้นอายุแล้ว', icon: 'fa-wrench', accent: 'text-rose-600 bg-rose-500/15' },
-  { key: 'MAINTENANCE', label: 'ซ่อมบำรุง', icon: 'fa-tools', accent: 'text-sky-600 bg-sky-500/15' },
-  { key: 'DECOMMISSIONED', label: 'ยุบสภาพรอจำหน่าย', icon: 'fa-box-archive', accent: 'text-slate-600 bg-slate-500/15' },
-  { key: 'DISPOSED', label: 'จำหน่าย', icon: 'fa-ban', accent: 'text-slate-500 bg-slate-500/15' },
+  { key: 'TOTAL', label: 'ทั้งหมด', icon: 'fa-layer-group', gradient: 'linear-gradient(135deg, #4C1D95 0%, #7C3AED 100%)' },
+  { key: 'NORMAL', label: 'ปกติ', icon: 'fa-circle-check', gradient: 'linear-gradient(135deg, #065F46 0%, #10B981 100%)' },
+  { key: 'WARNING', label: 'กำลังจะหมดอายุ', icon: 'fa-clock', gradient: 'linear-gradient(135deg, #B45309 0%, #F59E0B 100%)' },
+  { key: 'MAINTENANCE_WARNING', label: 'ซ่อมฯ/กำลังหมดอายุ', icon: 'fa-screwdriver-wrench', gradient: 'linear-gradient(135deg, #9A3412 0%, #EA580C 100%)' },
+  { key: 'EXPIRED', label: 'สิ้นอายุแล้ว', icon: 'fa-circle-exclamation', gradient: 'linear-gradient(135deg, #9F1239 0%, #E11D48 100%)' },
+  { key: 'MAINTENANCE_EXPIRED', label: 'ซ่อมฯ/สิ้นอายุแล้ว', icon: 'fa-wrench', gradient: 'linear-gradient(135deg, #9D174D 0%, #DB2777 100%)' },
+  { key: 'MAINTENANCE', label: 'ซ่อมบำรุง', icon: 'fa-tools', gradient: 'linear-gradient(135deg, #075985 0%, #0284C7 100%)' },
+  { key: 'DECOMMISSIONED', label: 'ยุบสภาพรอจำหน่าย', icon: 'fa-box-archive', gradient: 'linear-gradient(135deg, #57534E 0%, #78716C 100%)' },
+  { key: 'DISPOSED', label: 'จำหน่าย', icon: 'fa-ban', gradient: 'linear-gradient(135deg, #334155 0%, #64748B 100%)' },
 ];
 
-const URGENT_GROUP_ORDER: VehicleStatusCode[] = [
+type UrgentStatusCode =
+  | 'EXPIRED'
+  | 'MAINTENANCE_EXPIRED'
+  | 'WARNING'
+  | 'MAINTENANCE_WARNING'
+  | 'MAINTENANCE';
+
+const URGENT_GROUP_ORDER: UrgentStatusCode[] = [
   'EXPIRED',
   'MAINTENANCE_EXPIRED',
   'WARNING',
   'MAINTENANCE_WARNING',
   'MAINTENANCE',
 ];
+
+const URGENT_GROUP_THEME: Record<
+  UrgentStatusCode,
+  { bar: string; countText: string; link: string; thead: string }
+> = {
+  EXPIRED: {
+    bar: 'bg-rose-50/90 dark:bg-rose-950/45 border-b border-rose-200/70 dark:border-rose-800/40',
+    countText: 'text-rose-800 dark:text-rose-200',
+    link: 'text-rose-700 dark:text-rose-300 hover:text-rose-900 dark:hover:text-rose-200',
+    thead: 'bg-rose-50/45 dark:bg-rose-950/25 text-rose-900/80 dark:text-rose-200/85 border-b border-rose-200/60 dark:border-rose-800/40',
+  },
+  MAINTENANCE_EXPIRED: {
+    bar: 'bg-pink-50/90 dark:bg-pink-950/45 border-b border-pink-200/70 dark:border-pink-800/40',
+    countText: 'text-pink-800 dark:text-pink-200',
+    link: 'text-pink-700 dark:text-pink-300 hover:text-pink-900 dark:hover:text-pink-200',
+    thead: 'bg-pink-50/45 dark:bg-pink-950/25 text-pink-900/80 dark:text-pink-200/85 border-b border-pink-200/60 dark:border-pink-800/40',
+  },
+  WARNING: {
+    bar: 'bg-amber-50/90 dark:bg-amber-950/45 border-b border-amber-200/70 dark:border-amber-800/40',
+    countText: 'text-amber-900 dark:text-amber-200',
+    link: 'text-amber-800 dark:text-amber-300 hover:text-amber-950 dark:hover:text-amber-200',
+    thead: 'bg-amber-50/45 dark:bg-amber-950/25 text-amber-900/80 dark:text-amber-200/85 border-b border-amber-200/60 dark:border-amber-800/40',
+  },
+  MAINTENANCE_WARNING: {
+    bar: 'bg-orange-50/90 dark:bg-orange-950/45 border-b border-orange-200/70 dark:border-orange-800/40',
+    countText: 'text-orange-900 dark:text-orange-200',
+    link: 'text-orange-800 dark:text-orange-300 hover:text-orange-950 dark:hover:text-orange-200',
+    thead: 'bg-orange-50/45 dark:bg-orange-950/25 text-orange-900/80 dark:text-orange-200/85 border-b border-orange-200/60 dark:border-orange-800/40',
+  },
+  MAINTENANCE: {
+    bar: 'bg-sky-50/90 dark:bg-sky-950/45 border-b border-sky-200/70 dark:border-sky-800/40',
+    countText: 'text-sky-900 dark:text-sky-200',
+    link: 'text-sky-700 dark:text-sky-300 hover:text-sky-900 dark:hover:text-sky-200',
+    thead: 'bg-sky-50/45 dark:bg-sky-950/25 text-sky-900/80 dark:text-sky-200/85 border-b border-sky-200/60 dark:border-sky-800/40',
+  },
+};
 
 export function DashboardPage() {
   const navigate = useNavigate();
@@ -84,7 +127,7 @@ export function DashboardPage() {
       })
       .slice(0, settings.dashboardTrackingLimit);
 
-    const groups: Array<{ statusCode: VehicleStatusCode; labelTh: string; rows: VehicleEnrichedRow[] }> = [];
+    const groups: Array<{ statusCode: UrgentStatusCode; labelTh: string; rows: VehicleEnrichedRow[] }> = [];
     for (const code of URGENT_GROUP_ORDER) {
       const rows = urgent.filter((v) => (v.computed_status_code || v.status_code) === code);
       if (rows.length > 0) {
@@ -115,7 +158,7 @@ export function DashboardPage() {
         </div>
       )}
 
-      {/* 9 Status KPI Cards (clickable -> filter VehiclesPage) */}
+      {/* 9 Status KPI Cards — Portal SSO Solid-Gradient .stat-card (clickable -> filter VehiclesPage) */}
       <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3.5">
         {STATUS_CARDS.map((card) => {
           const val = card.key === 'TOTAL' ? vehicles.length : counts[card.key] || 0;
@@ -123,21 +166,27 @@ export function DashboardPage() {
             <button
               key={card.key}
               type="button"
+              title={card.label}
               onClick={() =>
                 navigate(card.key === 'TOTAL' ? '/vehicles' : `/vehicles?status=${card.key}`)
               }
-              className="text-left rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] p-4 shadow-xs hover:border-violet-500/60 hover:-translate-y-0.5 transition flex items-center justify-between gap-3"
+              className="stat-card text-left"
+              style={{ background: card.gradient }}
             >
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 truncate">
-                  {card.label}
-                </p>
-                <p className="text-2xl font-extrabold text-slate-800 dark:text-white mt-1">
-                  {isLoading ? '—' : val}
-                </p>
-              </div>
-              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${card.accent}`}>
-                <i className={`fa-solid ${card.icon}`} />
+              <div className="deco-1" aria-hidden="true" />
+              <div className="deco-2" aria-hidden="true" />
+              <div className="stat-content flex items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-white/95 truncate">
+                    {card.label}
+                  </p>
+                  <p className="text-2xl sm:text-3xl font-black text-white mt-1 leading-none">
+                    {isLoading ? '—' : val}
+                  </p>
+                </div>
+                <div className="stat-icon-box">
+                  <i className={`fa-solid ${card.icon}`} />
+                </div>
               </div>
             </button>
           );
@@ -147,15 +196,20 @@ export function DashboardPage() {
       {/* Main Content Split: 5-Status Grouped Tracking Queue + Latest Activities */}
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <section className="xl:col-span-2 rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] shadow-xs overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E4DCF5] dark:border-[#3B2D66] flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-extrabold text-base text-slate-800 dark:text-white">
-                รายการที่ต้องติดตามเร่งด่วน
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                จัดกลุ่มตาม 5 สถานะเร่งด่วน (แจ้งเตือนล่วงหน้า {settings.warningDaysBefore} วัน · แสดงสูงสุด{' '}
-                {settings.dashboardTrackingLimit} รายการ)
-              </p>
+          <div className="px-5 py-4 bg-gradient-to-r from-rose-50 via-orange-50/90 to-amber-50/80 dark:from-rose-950/60 dark:via-orange-950/45 dark:to-amber-950/40 border-b border-rose-200/80 dark:border-rose-800/50 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-900/60 border border-rose-200/80 dark:border-rose-700/60 text-rose-600 dark:text-rose-300 flex items-center justify-center shrink-0">
+                <i className="fa-solid fa-bell" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-extrabold text-base text-rose-950 dark:text-rose-100">
+                  รายการที่ต้องติดตามเร่งด่วน
+                </h2>
+                <p className="text-xs text-rose-800/80 dark:text-rose-200/80">
+                  จัดกลุ่มตาม 5 สถานะเร่งด่วน (แจ้งเตือนล่วงหน้า {settings.warningDaysBefore} วัน · แสดงสูงสุด{' '}
+                  {settings.dashboardTrackingLimit} รายการ)
+                </p>
+              </div>
             </div>
             <button
               type="button"
@@ -174,114 +228,122 @@ export function DashboardPage() {
             </div>
           ) : (
             <div className="divide-y divide-[#E4DCF5] dark:divide-[#3B2D66]">
-              {groupedTracking.groups.map((grp) => (
-                <div key={grp.statusCode}>
-                  <div className="px-5 py-2.5 bg-[#FAF8FF] dark:bg-[#251C42] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <VehicleStatusBadge status={grp.statusCode} />
-                      <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                        {grp.rows.length} รายการ
-                      </span>
+              {groupedTracking.groups.map((grp) => {
+                const theme = URGENT_GROUP_THEME[grp.statusCode];
+                return (
+                  <div key={grp.statusCode}>
+                    <div className={`px-5 py-2.5 flex items-center justify-between gap-2 ${theme.bar}`}>
+                      <div className="flex items-center gap-2">
+                        <VehicleStatusBadge status={grp.statusCode} />
+                        <span className={`text-xs font-bold ${theme.countText}`}>
+                          {grp.rows.length} รายการ
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/vehicles?status=${grp.statusCode}`)}
+                        className={`text-[11px] font-bold hover:underline ${theme.link}`}
+                      >
+                        ดูทั้งหมดในกลุ่มนี้
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/vehicles?status=${grp.statusCode}`)}
-                      className="text-[11px] font-bold text-[#6D28D9] dark:text-violet-300 hover:underline"
-                    >
-                      ดูทั้งหมดในกลุ่มนี้
-                    </button>
-                  </div>
 
-                  <div className="overflow-x-auto">
-                    <table className="table-fixed w-full min-w-[760px] text-sm text-left">
-                      <colgroup>
-                        <col className="w-[24%]" />
-                        <col className="w-[24%]" />
-                        <col className="w-[21%]" />
-                        <col className="w-[16%]" />
-                        <col className="w-[15%]" />
-                      </colgroup>
-                      <thead className="bg-white dark:bg-[#1B1430] text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-violet-100/70 dark:border-[#3B2D66]">
-                        <tr>
-                          <th className="px-4 py-2">ประเภท / ทะเบียน</th>
-                          <th className="px-4 py-2">ผู้ดูแล / ตำแหน่ง+ระดับ</th>
-                          <th className="px-4 py-2">ส่วนราชการ</th>
-                          <th className="px-4 py-2">วันสิ้นอายุ</th>
-                          <th className="px-4 py-2 text-right">ดำเนินการ</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-violet-100/70 dark:divide-[#3B2D66]">
-                        {grp.rows.map((v) => {
-                          const posLevel = formatVehicleCaretakerPositionLevel(v);
-                          return (
-                            <tr key={v.id} className="hover:bg-[#FAF8FF] dark:hover:bg-white/5">
-                              <td className="px-4 py-3 align-top break-words">
-                                <button
-                                  type="button"
-                                  onClick={() => setDetailVehicle(v)}
-                                  className="max-w-full text-left group break-words"
-                                >
-                                  <p className="font-bold text-slate-800 dark:text-white group-hover:text-[#6D28D9] dark:group-hover:text-violet-300 break-words">
-                                    {v.vehicle_label}
+                    <div className="overflow-x-auto">
+                      <table className="table-fixed w-full min-w-[760px] text-sm text-left">
+                        <colgroup>
+                          <col className="w-[24%]" />
+                          <col className="w-[24%]" />
+                          <col className="w-[21%]" />
+                          <col className="w-[16%]" />
+                          <col className="w-[15%]" />
+                        </colgroup>
+                        <thead className={`text-[11px] font-bold ${theme.thead}`}>
+                          <tr>
+                            <th className="px-4 py-2">ประเภท / ทะเบียน</th>
+                            <th className="px-4 py-2">ผู้ดูแล / ตำแหน่ง+ระดับ</th>
+                            <th className="px-4 py-2">ส่วนราชการ</th>
+                            <th className="px-4 py-2">วันสิ้นอายุ</th>
+                            <th className="px-4 py-2 text-right">ดำเนินการ</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-violet-100/70 dark:divide-[#3B2D66]">
+                          {grp.rows.map((v) => {
+                            const posLevel = formatVehicleCaretakerPositionLevel(v);
+                            return (
+                              <tr key={v.id} className="hover:bg-[#FAF8FF] dark:hover:bg-white/5">
+                                <td className="px-4 py-3 align-top break-words">
+                                  <button
+                                    type="button"
+                                    onClick={() => setDetailVehicle(v)}
+                                    className="max-w-full text-left group break-words"
+                                  >
+                                    <p className="font-bold text-slate-800 dark:text-white group-hover:text-[#6D28D9] dark:group-hover:text-violet-300 break-words">
+                                      {v.vehicle_label}
+                                    </p>
+                                    <p className="text-xs text-slate-500 break-words">{v.vehicle_type_name}</p>
+                                  </button>
+                                </td>
+                                <td className="px-4 py-3 align-top break-words">
+                                  <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 break-words">
+                                    {v.caretaker_name || '-'}
                                   </p>
-                                  <p className="text-xs text-slate-500 break-words">{v.vehicle_type_name}</p>
-                                </button>
-                              </td>
-                              <td className="px-4 py-3 align-top break-words">
-                                <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 break-words">
-                                  {v.caretaker_name || '-'}
-                                </p>
-                                {posLevel && (
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
-                                    {posLevel}
-                                  </p>
-                                )}
-                              </td>
-                              <td className="px-4 py-3 align-top text-xs text-slate-600 dark:text-slate-300 break-words">
-                                {v.department_name || v.office_name || '-'}
-                              </td>
-                              <td className="px-4 py-3 align-top font-mono text-xs whitespace-nowrap">
-                                {formatThaiDate(v.current_expiry_date)}
-                              </td>
-                              <td className="px-4 py-3 align-top text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    navigate('/activities', { state: { preselectedVehicleId: v.id } })
-                                  }
-                                  className="px-2.5 py-1 rounded-lg bg-violet-500/12 hover:bg-violet-500/20 text-[#6D28D9] dark:text-violet-300 text-xs font-bold transition"
-                                >
-                                  <i className="fa-solid fa-clipboard-check mr-1" />
-                                  บันทึก
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                                  {posLevel && (
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
+                                      {posLevel}
+                                    </p>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 align-top text-xs text-slate-600 dark:text-slate-300 break-words">
+                                  {v.department_name || v.office_name || '-'}
+                                </td>
+                                <td className="px-4 py-3 align-top font-mono text-xs whitespace-nowrap">
+                                  {formatThaiDate(v.current_expiry_date)}
+                                </td>
+                                <td className="px-4 py-3 align-top text-right whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      navigate('/activities', { state: { preselectedVehicleId: v.id } })
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-violet-500/12 hover:bg-violet-500/20 text-[#6D28D9] dark:text-violet-300 text-xs font-bold transition"
+                                  >
+                                    <i className="fa-solid fa-clipboard-check mr-1" />
+                                    บันทึก
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
 
         {/* Latest Activities */}
         <section className="rounded-2xl bg-white dark:bg-[#1B1430] border border-[#E4DCF5] dark:border-[#3B2D66] shadow-xs overflow-hidden flex flex-col">
-          <div className="px-5 py-4 border-b border-[#E4DCF5] dark:border-[#3B2D66] flex items-center justify-between gap-2">
-            <div>
-              <h2 className="font-extrabold text-base text-slate-800 dark:text-white">
-                กิจกรรมล่าสุด
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                รายการบันทึกล่าสุด {settings.dashboardRecentLimit} รายการ
-              </p>
+          <div className="px-5 py-4 bg-gradient-to-r from-sky-50 via-cyan-50/90 to-indigo-50/80 dark:from-sky-950/60 dark:via-cyan-950/45 dark:to-indigo-950/40 border-b border-sky-200/80 dark:border-sky-800/50 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-sky-100 dark:bg-sky-900/60 border border-sky-200/80 dark:border-sky-700/60 text-sky-600 dark:text-sky-300 flex items-center justify-center shrink-0">
+                <i className="fa-solid fa-clock-rotate-left" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-extrabold text-base text-sky-950 dark:text-sky-100">
+                  กิจกรรมล่าสุด
+                </h2>
+                <p className="text-xs text-sky-800/80 dark:text-sky-200/80">
+                  รายการบันทึกล่าสุด {settings.dashboardRecentLimit} รายการ
+                </p>
+              </div>
             </div>
             <button
               type="button"
               onClick={() => navigate('/activities')}
-              className="text-xs font-bold text-[#6D28D9] dark:text-violet-300 hover:underline"
+              className="text-xs font-bold text-sky-700 dark:text-sky-300 hover:underline shrink-0"
             >
               ดูทั้งหมด
             </button>

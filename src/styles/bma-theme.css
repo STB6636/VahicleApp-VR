@@ -346,13 +346,16 @@ html.dark .role-pastel-user {
 }
 
 /* ============================================================================
- * Jewel-Tone Stat Cards
+ * Jewel-Tone Stat Cards (Portal SSO Style — Tuned Compact for 9-Card KPI Grid)
  * ============================================================================ */
 .stat-card {
   position: relative;
   overflow: hidden;
-  border-radius: 1.15rem;
-  padding: 1.35rem 1.5rem;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 1.05rem;
+  padding: 1rem 1.15rem;
   color: #FFFFFF !important;
   box-shadow: 0 10px 25px -5px rgba(91, 33, 182, 0.24), 0 4px 10px -2px rgba(0, 0, 0, 0.08);
   transition: transform 0.22s ease, box-shadow 0.22s ease;
@@ -365,8 +368,13 @@ html.dark .role-pastel-user {
   box-shadow: 0 16px 32px -6px rgba(91, 33, 182, 0.32);
 }
 
+.stat-card:focus-visible {
+  outline: 2px solid #F6DE51;
+  outline-offset: 2px;
+}
+
 .stat-card-total {
-  background-image: linear-gradient(135deg, #5B21B6 0%, #7C3AED 55%, #A78BFA 100%) !important;
+  background-image: linear-gradient(135deg, #4C1D95 0%, #7C3AED 100%) !important;
   border: 1px solid rgba(246, 222, 81, 0.35) !important;
 }
 
@@ -380,17 +388,17 @@ html.dark .role-pastel-user {
 }
 
 .stat-card .deco-1 {
-  width: 7.5rem;
-  height: 7.5rem;
-  top: -2.2rem;
-  right: -2.2rem;
+  width: 6.25rem;
+  height: 6.25rem;
+  top: -1.9rem;
+  right: -1.9rem;
 }
 
 .stat-card .deco-2 {
-  width: 5.5rem;
-  height: 5.5rem;
-  bottom: -1.8rem;
-  right: 2.2rem;
+  width: 4.5rem;
+  height: 4.5rem;
+  bottom: -1.5rem;
+  right: 1.8rem;
 }
 
 .stat-card .stat-content {
@@ -399,17 +407,18 @@ html.dark .role-pastel-user {
 }
 
 .stat-card .stat-icon-box {
-  width: 3rem;
-  height: 3rem;
-  border-radius: 0.9rem;
+  width: 2.65rem;
+  height: 2.65rem;
+  border-radius: 0.8rem;
   background: rgba(255, 255, 255, 0.2);
   backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, 0.3);
   display: flex;
   align-items: center;
   justify-content: center;
   color: #FFFFFF;
-  font-size: 1.25rem;
+  font-size: 1.1rem;
   flex-shrink: 0;
 }
 

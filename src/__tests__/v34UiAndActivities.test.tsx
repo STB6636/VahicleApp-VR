@@ -3,7 +3,7 @@
  */
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatConsolidatedOrg } from '@/lib/vehicleFormUtils';
@@ -577,6 +577,161 @@ describe('Vehicle App v3.5 — Form 6 Structured Remarks & Transparent Agency Lo
       expect(col1Btn).not.toBeNull();
       expect(col1Btn!.className).toContain('max-w-full');
     }
+
+    queryClient.clear();
+  });
+
+  it('DashboardPage renders 9 Portal-SSO-style .stat-card KPI buttons with distinct gradients, click navigation, and distinct pastel section headers across all 5 urgent groups', async () => {
+    const urgentVehicles = [
+      { ...MOCK_VEHICLE, id: 'veh-exp-kpi', computed_status_code: 'EXPIRED', status_code: 'EXPIRED', current_expiry_date: '2026-10-01' },
+      { ...MOCK_VEHICLE, id: 'veh-mexp-kpi', computed_status_code: 'MAINTENANCE_EXPIRED', status_code: 'MAINTENANCE_EXPIRED', current_expiry_date: '2026-10-05' },
+      { ...MOCK_VEHICLE, id: 'veh-warn-kpi', computed_status_code: 'WARNING', status_code: 'WARNING', current_expiry_date: '2026-12-20' },
+      { ...MOCK_VEHICLE, id: 'veh-mwarn-kpi', computed_status_code: 'MAINTENANCE_WARNING', status_code: 'MAINTENANCE_WARNING', current_expiry_date: '2026-12-22' },
+      { ...MOCK_VEHICLE, id: 'veh-maint-kpi', computed_status_code: 'MAINTENANCE', status_code: 'MAINTENANCE', current_expiry_date: '2027-05-01' },
+    ] as unknown as VehicleEnrichedRow[];
+
+    vi.spyOn(vehicleService, 'listVehicles').mockResolvedValue(urgentVehicles);
+    vi.spyOn(vehicleService, 'listRecentActivities').mockResolvedValue(makeActivities(2));
+
+    let currentLocation = '/';
+    function LocationProbe() {
+      const loc = useLocation();
+      currentLocation = `${loc.pathname}${loc.search}`;
+      return null;
+    }
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    let renderSeq = 0;
+    const renderDashboard = () => {
+      renderSeq += 1;
+      act(() => {
+        root.render(
+          React.createElement(
+            QueryClientProvider,
+            { client: queryClient },
+            React.createElement(
+              MemoryRouter,
+              { key: `dash-router-${renderSeq}`, initialEntries: ['/'] },
+              React.createElement(LocationProbe),
+              React.createElement(
+                Routes,
+                null,
+                React.createElement(Route, { path: '/', element: React.createElement(DashboardPage) }),
+                React.createElement(Route, { path: '/vehicles', element: React.createElement('div', null, 'VehiclesRoute') })
+              )
+            )
+          )
+        );
+      });
+    };
+
+    renderDashboard();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    const statCards = Array.from(container.querySelectorAll('button.stat-card')) as HTMLButtonElement[];
+    expect(statCards).toHaveLength(9);
+
+    const expectedCards = [
+      { label: 'ทั้งหมด', count: '5', route: '/vehicles' },
+      { label: 'ปกติ', count: '0', route: '/vehicles?status=NORMAL' },
+      { label: 'กำลังจะหมดอายุ', count: '1', route: '/vehicles?status=WARNING' },
+      { label: 'ซ่อมฯ/กำลังหมดอายุ', count: '1', route: '/vehicles?status=MAINTENANCE_WARNING' },
+      { label: 'สิ้นอายุแล้ว', count: '1', route: '/vehicles?status=EXPIRED' },
+      { label: 'ซ่อมฯ/สิ้นอายุแล้ว', count: '1', route: '/vehicles?status=MAINTENANCE_EXPIRED' },
+      { label: 'ซ่อมบำรุง', count: '1', route: '/vehicles?status=MAINTENANCE' },
+      { label: 'ยุบสภาพรอจำหน่าย', count: '0', route: '/vehicles?status=DECOMMISSIONED' },
+      { label: 'จำหน่าย', count: '0', route: '/vehicles?status=DISPOSED' },
+    ];
+
+    const gradientSet = new Set<string>();
+    statCards.forEach((card, idx) => {
+      const styleAttr = card.getAttribute('style') || '';
+      expect(styleAttr).toContain('linear-gradient(');
+      gradientSet.add(styleAttr);
+      expect(card.getAttribute('title')).toBe(expectedCards[idx].label);
+      expect(card.textContent).toContain(expectedCards[idx].label);
+      expect(card.textContent).toContain(expectedCards[idx].count);
+      expect(card.querySelector('.deco-1')).not.toBeNull();
+      expect(card.querySelector('.deco-2')).not.toBeNull();
+      expect(card.querySelector('.stat-content')).not.toBeNull();
+      expect(card.querySelector('.stat-icon-box')).not.toBeNull();
+    });
+    expect(gradientSet.size).toBe(9);
+
+    // Distinct semantic pastel headers for "รายการที่ต้องติดตามเร่งด่วน" (warm rose/orange/amber)
+    // vs "กิจกรรมล่าสุด" (cool sky/cyan/indigo)
+    const headings = Array.from(container.querySelectorAll('h2'));
+    const urgentHeading = headings.find((h) => h.textContent?.includes('รายการที่ต้องติดตามเร่งด่วน'));
+    const recentHeading = headings.find((h) => h.textContent?.includes('กิจกรรมล่าสุด'));
+    expect(urgentHeading).toBeTruthy();
+    expect(recentHeading).toBeTruthy();
+
+    const urgentHeader = urgentHeading!.closest('div.bg-gradient-to-r') as HTMLElement | null;
+    const recentHeader = recentHeading!.closest('div.bg-gradient-to-r') as HTMLElement | null;
+    expect(urgentHeader).not.toBeNull();
+    expect(recentHeader).not.toBeNull();
+
+    expect(urgentHeader!.className).toContain('from-rose-50');
+    expect(urgentHeader!.className).toContain('via-orange-50/90');
+    expect(urgentHeader!.className).toContain('to-amber-50/80');
+    expect(urgentHeader!.className).toContain('dark:from-rose-950/60');
+
+    expect(recentHeader!.className).toContain('from-sky-50');
+    expect(recentHeader!.className).toContain('via-cyan-50/90');
+    expect(recentHeader!.className).toContain('to-indigo-50/80');
+    expect(recentHeader!.className).toContain('dark:from-sky-950/60');
+    expect(urgentHeader!.className).not.toBe(recentHeader!.className);
+
+    // "กิจกรรมล่าสุด" must remain a <div>-based feed (zero <table> inside its section) with sky-700 link
+    const recentSection = recentHeading!.closest('section') as HTMLElement;
+    expect(recentSection.querySelectorAll('table')).toHaveLength(0);
+    const recentViewAllBtn = Array.from(recentSection.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('ดูทั้งหมด')
+    );
+    expect(recentViewAllBtn).toBeTruthy();
+    expect(recentViewAllBtn!.className).toContain('text-sky-700');
+    expect(recentViewAllBtn!.className).toContain('dark:text-sky-300');
+
+    // All 5 status-matched pastel sub-group bars, links, and thead tints
+    const expectedUrgentThemes = [
+      { bar: 'bg-rose-50/90', link: 'text-rose-700', thead: 'bg-rose-50/45' },
+      { bar: 'bg-pink-50/90', link: 'text-pink-700', thead: 'bg-pink-50/45' },
+      { bar: 'bg-amber-50/90', link: 'text-amber-800', thead: 'bg-amber-50/45' },
+      { bar: 'bg-orange-50/90', link: 'text-orange-800', thead: 'bg-orange-50/45' },
+      { bar: 'bg-sky-50/90', link: 'text-sky-700', thead: 'bg-sky-50/45' },
+    ];
+    const theads = Array.from(container.querySelectorAll('table thead'));
+    expect(theads).toHaveLength(5);
+    const groupLinks = Array.from(container.querySelectorAll('button')).filter((b) =>
+      b.textContent?.includes('ดูทั้งหมดในกลุ่มนี้')
+    );
+    expect(groupLinks).toHaveLength(5);
+    expectedUrgentThemes.forEach((t, idx) => {
+      expect(theads[idx].className).toContain(t.thead);
+      expect(groupLinks[idx].className).toContain(t.link);
+      expect(groupLinks[idx].parentElement!.className).toContain(t.bar);
+    });
+
+    // Verify KPI click navigation (TOTAL -> /vehicles, WARNING -> /vehicles?status=WARNING)
+    act(() => {
+      statCards[2].click();
+    });
+    expect(currentLocation).toBe('/vehicles?status=WARNING');
+
+    renderDashboard();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const totalCard = container.querySelector('button.stat-card') as HTMLButtonElement;
+    act(() => {
+      totalCard.click();
+    });
+    expect(currentLocation).toBe('/vehicles');
 
     queryClient.clear();
   });

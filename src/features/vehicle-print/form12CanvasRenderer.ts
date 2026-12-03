@@ -30,14 +30,27 @@ const BORDER_COLOR = '#0F172A';
 const FORM12_COLS = [
   { key: 'seq', label: 'ลำดับที่', width: 150, align: 'center' as const },
   { key: 'name', label: 'ชื่อของรถ', width: 380, align: 'left' as const },
-  { key: 'spec', label: 'แบบ/รุ่นปี/ขนาด\n(ซีซี)', width: 430, align: 'left' as const },
+  { key: 'spec', label: 'แบบ/รุ่นปี/ขนาด\n(ซีซี)', width: 510, align: 'left' as const },
   { key: 'plate', label: 'หมายเลขทะเบียน', width: 350, align: 'center' as const },
-  { key: 'org', label: 'สังกัดหน่วยงานใด', width: 500, align: 'left' as const },
+  { key: 'org', label: 'สังกัดหน่วยงาน', width: 500, align: 'left' as const },
   { key: 'price', label: 'ราคา', width: 310, align: 'right' as const },
   { key: 'acquired', label: 'วันได้มา', width: 270, align: 'center' as const },
   { key: 'disposed', label: 'วันจำหน่าย', width: 270, align: 'center' as const },
-  { key: 'remarks', label: 'หมายเหตุ', width: 608, align: 'left' as const },
+  { key: 'remarks', label: 'หมายเหตุ', width: 528, align: 'left' as const },
 ] as const;
+
+export interface Form12RowData {
+  id: string;
+  seq: string;
+  carName: string;
+  specText: string;
+  plateText: string;
+  orgText: string;
+  priceText: string;
+  acquisitionText: string;
+  disposalText: string;
+  remarksText: string;
+}
 
 interface PageState {
   canvas: HTMLCanvasElement;
@@ -47,13 +60,109 @@ interface PageState {
   y: number;
 }
 
-function formatPriceText(price: number | null | undefined, useThaiNumerals: boolean): string {
-  if (price === null || price === undefined || !Number.isFinite(price)) return '-';
-  const formatted = price.toLocaleString('en-US', {
+export function formatForm12PriceText(
+  price: number | string | null | undefined,
+  useThaiNumerals: boolean
+): string {
+  if (price === null || price === undefined) return '-';
+  const rawStr = typeof price === 'string' ? price.trim() : String(price);
+  if (!rawStr) return '-';
+  const num = Number(rawStr);
+  if (!Number.isFinite(num)) return '-';
+  const formatted = num.toLocaleString('en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
   return toThaiDigits(formatted, useThaiNumerals);
+}
+
+export function formatForm12CarName(
+  v: Partial<Pick<VehicleEnrichedRow, 'vehicle_type_name' | 'brand' | 'vehicle_label'>>
+): string {
+  return (
+    [v.vehicle_type_name?.trim(), v.brand?.trim()].filter(Boolean).join(' ') ||
+    v.vehicle_label?.trim() ||
+    '-'
+  );
+}
+
+export function formatForm12Spec(
+  v: Partial<Pick<VehicleEnrichedRow, 'model' | 'model_year' | 'engine_cc'>>
+): string {
+  const lines: string[] = [];
+
+  const model = v.model?.trim();
+  if (model) {
+    lines.push(`- รุ่น/แบบ ${model}`);
+  }
+
+  const rawYearStr =
+    v.model_year !== null && v.model_year !== undefined ? String(v.model_year).trim() : '';
+  if (rawYearStr) {
+    const rawYear = Number(rawYearStr);
+    if (Number.isFinite(rawYear) && rawYear > 0) {
+      const yearDisplay = rawYear < 2400 ? rawYear + 543 : rawYear;
+      lines.push(`- ปีที่จดทะเบียน ${yearDisplay}`);
+    }
+  }
+
+  const rawCcStr =
+    v.engine_cc !== null && v.engine_cc !== undefined ? String(v.engine_cc).trim() : '';
+  if (rawCcStr) {
+    const rawCc = Number(rawCcStr);
+    if (Number.isFinite(rawCc) && rawCc > 0) {
+      lines.push(`- ความจุกระบอกสูบ ${rawCc.toLocaleString('en-US')} cc`);
+    }
+  }
+
+  return lines.join('\n') || '-';
+}
+
+export function formatForm12Plate(
+  v: Partial<
+    Pick<
+      VehicleEnrichedRow,
+      'license_plate' | 'province' | 'vessel_license_no' | 'license_no' | 'vehicle_label'
+    >
+  >
+): string {
+  return (
+    [v.license_plate?.trim(), v.province?.trim()].filter(Boolean).join('\n') ||
+    v.vessel_license_no?.trim() ||
+    v.license_no?.trim() ||
+    v.vehicle_label?.trim() ||
+    '-'
+  );
+}
+
+export function formatForm12Org(
+  v: Partial<Pick<VehicleEnrichedRow, 'office_name' | 'department_name' | 'division_name'>>
+): string {
+  const primaryOrg = v.department_name?.trim() || v.office_name?.trim() || '';
+  const division = v.division_name?.trim() || '';
+  const lines: string[] = [];
+  if (primaryOrg) lines.push(primaryOrg);
+  if (division && division !== primaryOrg) lines.push(division);
+  return lines.join('\n') || '-';
+}
+
+export function buildForm12RowData(
+  v: VehicleEnrichedRow,
+  seq: number,
+  useThaiNumerals: boolean
+): Form12RowData {
+  return {
+    id: v.id,
+    seq: toThaiDigits(seq, useThaiNumerals),
+    carName: toThaiDigits(formatForm12CarName(v), useThaiNumerals),
+    specText: toThaiDigits(formatForm12Spec(v), useThaiNumerals),
+    plateText: toThaiDigits(formatForm12Plate(v), useThaiNumerals),
+    orgText: toThaiDigits(formatForm12Org(v), useThaiNumerals),
+    priceText: formatForm12PriceText(v.price, useThaiNumerals),
+    acquisitionText: formatThaiDateShort(v.acquisition_date, useThaiNumerals),
+    disposalText: formatThaiDateShort(v.disposal_date, useThaiNumerals),
+    remarksText: toThaiDigits(v.remarks?.trim() || '-', useThaiNumerals),
+  };
 }
 
 function buildForm12RowCells(
@@ -61,44 +170,17 @@ function buildForm12RowCells(
   seq: number,
   useThaiNumerals: boolean
 ): string[] {
-  const carName =
-    [v.brand?.trim(), v.vehicle_type_name?.trim()].filter(Boolean).join(' ') ||
-    v.vehicle_type_name?.trim() ||
-    v.vehicle_label ||
-    '-';
-
-  const specParts: string[] = [];
-  if (v.model?.trim()) specParts.push(v.model.trim());
-  if (v.model_year) {
-    const yearDisplay = v.model_year < 2400 ? v.model_year + 543 : v.model_year;
-    specParts.push(`ปี ${yearDisplay}`);
-  }
-  if (v.engine_cc) {
-    specParts.push(`${v.engine_cc.toLocaleString('en-US')} ซีซี`);
-  }
-  const specText = specParts.length > 0 ? specParts.join(' / ') : '-';
-
-  const plateText =
-    [v.license_plate?.trim(), v.province?.trim()].filter(Boolean).join(' ') ||
-    v.vehicle_label ||
-    '-';
-
-  const orgParts = [
-    v.department_name?.trim() || v.office_name?.trim(),
-    v.division_name?.trim(),
-  ].filter(Boolean);
-  const orgText = orgParts.length > 0 ? orgParts.join(' ') : '-';
-
+  const row = buildForm12RowData(v, seq, useThaiNumerals);
   return [
-    toThaiDigits(seq, useThaiNumerals),
-    toThaiDigits(carName, useThaiNumerals),
-    toThaiDigits(specText, useThaiNumerals),
-    toThaiDigits(plateText, useThaiNumerals),
-    toThaiDigits(orgText, useThaiNumerals),
-    formatPriceText(v.price, useThaiNumerals),
-    formatThaiDateShort(v.acquisition_date, useThaiNumerals),
-    formatThaiDateShort(v.disposal_date, useThaiNumerals),
-    toThaiDigits(v.remarks?.trim() || '-', useThaiNumerals),
+    row.seq,
+    row.carName,
+    row.specText,
+    row.plateText,
+    row.orgText,
+    row.priceText,
+    row.acquisitionText,
+    row.disposalText,
+    row.remarksText,
   ];
 }
 

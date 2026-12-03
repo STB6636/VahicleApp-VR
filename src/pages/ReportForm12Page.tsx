@@ -13,64 +13,15 @@ import {
 } from '@/stores/useAuthStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { openForm12PrintTab } from '@/features/vehicle-print/vehiclePrintNavigation';
-import { formatThaiDateShort, toThaiDigits } from '@/features/vehicle-print/vehiclePrintUtils';
+import {
+  buildForm12RowData,
+  formatForm12PriceText,
+} from '@/features/vehicle-print/form12CanvasRenderer';
+import { toThaiDigits } from '@/features/vehicle-print/vehiclePrintUtils';
 import type {
   PortalOrgUnitRow,
-  VehicleEnrichedRow,
   VehicleUsageType,
 } from '@/types/vehicle.types';
-
-function formatPriceText(price: number | null | undefined, useThaiNumerals: boolean): string {
-  if (price === null || price === undefined || !Number.isFinite(price)) return '-';
-  const formatted = price.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return toThaiDigits(formatted, useThaiNumerals);
-}
-
-function buildPreviewRow(v: VehicleEnrichedRow, seq: number, useThaiNumerals: boolean) {
-  const carName =
-    [v.brand?.trim(), v.vehicle_type_name?.trim()].filter(Boolean).join(' ') ||
-    v.vehicle_type_name?.trim() ||
-    v.vehicle_label ||
-    '-';
-
-  const specParts: string[] = [];
-  if (v.model?.trim()) specParts.push(v.model.trim());
-  if (v.model_year) {
-    const yearDisplay = v.model_year < 2400 ? v.model_year + 543 : v.model_year;
-    specParts.push(`ปี ${yearDisplay}`);
-  }
-  if (v.engine_cc) {
-    specParts.push(`${v.engine_cc.toLocaleString('en-US')} ซีซี`);
-  }
-  const specText = specParts.length > 0 ? specParts.join(' / ') : '-';
-
-  const plateText =
-    [v.license_plate?.trim(), v.province?.trim()].filter(Boolean).join(' ') ||
-    v.vehicle_label ||
-    '-';
-
-  const orgParts = [
-    v.department_name?.trim() || v.office_name?.trim(),
-    v.division_name?.trim(),
-  ].filter(Boolean);
-  const orgText = orgParts.length > 0 ? orgParts.join(' ') : '-';
-
-  return {
-    id: v.id,
-    seq: toThaiDigits(seq, useThaiNumerals),
-    carName: toThaiDigits(carName, useThaiNumerals),
-    specText: toThaiDigits(specText, useThaiNumerals),
-    plateText: toThaiDigits(plateText, useThaiNumerals),
-    orgText: toThaiDigits(orgText, useThaiNumerals),
-    priceText: formatPriceText(v.price, useThaiNumerals),
-    acquisitionText: formatThaiDateShort(v.acquisition_date, useThaiNumerals),
-    disposalText: formatThaiDateShort(v.disposal_date, useThaiNumerals),
-    remarksText: toThaiDigits(v.remarks?.trim() || '-', useThaiNumerals),
-  };
-}
 
 export function ReportForm12Page() {
   const showToast = useUiStore((s) => s.showToast);
@@ -230,7 +181,7 @@ export function ReportForm12Page() {
   }, [settings.reportHeaderOrg, selectedDept?.name_th, isLv2Locked, isLv3Locked, adminScope?.org_unit_name]);
 
   const previewRows = useMemo(
-    () => filteredVehicles.map((v, idx) => buildPreviewRow(v, idx + 1, useThaiNumerals)),
+    () => filteredVehicles.map((v, idx) => buildForm12RowData(v, idx + 1, useThaiNumerals)),
     [filteredVehicles, useThaiNumerals]
   );
 
@@ -268,7 +219,7 @@ export function ReportForm12Page() {
           <div>
             <h2 className="font-extrabold text-base sm:text-lg flex items-center gap-2">
               <i className="fa-solid fa-table-list text-[#F6DE51]" />
-              <span>รายงานทะเบียนรถราชการ (แบบ ๑ และ แบบ ๒)</span>
+              <span>รายงานทะเบียนรถราชการ (แบบ 1 , 2)</span>
             </h2>
             <p className="text-xs text-violet-100 mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span>แสดงตัวอย่างตารางราชการ 9 คอลัมน์ แบบเรียลไทม์ก่อนสั่งพิมพ์ A4 แนวนอน 300 DPI</span>
@@ -482,17 +433,17 @@ export function ReportForm12Page() {
                   <th className="p-3 text-center font-extrabold border-r border-[#E4DCF5] dark:border-[#3B2D66] w-[68px]">
                     ลำดับที่
                   </th>
-                  <th className="p-3 text-center font-extrabold border-r border-[#E4DCF5] dark:border-[#3B2D66] w-[14%]">
+                  <th className="p-3 text-center font-extrabold border-r border-[#E4DCF5] dark:border-[#3B2D66] w-[13%]">
                     ชื่อของรถ
                   </th>
-                  <th className="p-3 text-center font-extrabold border-r border-[#E4DCF5] dark:border-[#3B2D66] w-[15%]">
+                  <th className="p-3 text-center font-extrabold border-r border-[#E4DCF5] dark:border-[#3B2D66] w-[18%]">
                     แบบ/รุ่นปี/ขนาด (ซีซี)
                   </th>
-                  <th className="p-3 text-center font-extrabold border-r border-[#E4DCF5] dark:border-[#3B2D66] w-[12%]">
+                  <th className="p-3 text-center font-extrabold border-r border-[#E4DCF5] dark:border-[#3B2D66] w-[11%]">
                     หมายเลขทะเบียน
                   </th>
-                  <th className="p-3 text-center font-extrabold border-r border-[#E4DCF5] dark:border-[#3B2D66] w-[15%]">
-                    สังกัดหน่วยงานใด
+                  <th className="p-3 text-center font-extrabold border-r border-[#E4DCF5] dark:border-[#3B2D66] w-[14%]">
+                    สังกัดหน่วยงาน
                   </th>
                   <th className="p-3 text-center font-extrabold border-r border-[#E4DCF5] dark:border-[#3B2D66] w-[10%]">
                     ราคา
@@ -520,31 +471,31 @@ export function ReportForm12Page() {
                       key={row.id}
                       className="hover:bg-violet-50/50 dark:hover:bg-[#251C42]/50 transition"
                     >
-                      <td className="p-2.5 text-center font-semibold text-slate-600 dark:text-slate-300 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
+                      <td className="p-2.5 text-center align-top font-semibold text-slate-600 dark:text-slate-300 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
                         {row.seq}
                       </td>
-                      <td className="p-2.5 font-semibold text-slate-800 dark:text-slate-100 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
+                      <td className="p-2.5 align-top font-semibold text-slate-800 dark:text-slate-100 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
                         {row.carName}
                       </td>
-                      <td className="p-2.5 text-slate-700 dark:text-slate-200 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
+                      <td className="p-2.5 align-top whitespace-pre-line text-slate-700 dark:text-slate-200 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
                         {row.specText}
                       </td>
-                      <td className="p-2.5 text-center font-bold text-slate-900 dark:text-white border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
+                      <td className="p-2.5 text-center align-top whitespace-pre-line font-bold text-slate-900 dark:text-white border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
                         {row.plateText}
                       </td>
-                      <td className="p-2.5 text-slate-700 dark:text-slate-200 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
+                      <td className="p-2.5 align-top whitespace-pre-line text-slate-700 dark:text-slate-200 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
                         {row.orgText}
                       </td>
-                      <td className="p-2.5 text-right font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
+                      <td className="p-2.5 text-right align-top font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
                         {row.priceText}
                       </td>
-                      <td className="p-2.5 text-center whitespace-nowrap text-slate-700 dark:text-slate-200 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
+                      <td className="p-2.5 text-center align-top whitespace-nowrap text-slate-700 dark:text-slate-200 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
                         {row.acquisitionText}
                       </td>
-                      <td className="p-2.5 text-center whitespace-nowrap text-slate-700 dark:text-slate-200 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
+                      <td className="p-2.5 text-center align-top whitespace-nowrap text-slate-700 dark:text-slate-200 border-r border-[#E4DCF5]/80 dark:border-[#3B2D66]">
                         {row.disposalText}
                       </td>
-                      <td className="p-2.5 text-slate-600 dark:text-slate-300">
+                      <td className="p-2.5 align-top whitespace-pre-line text-slate-600 dark:text-slate-300">
                         {row.remarksText}
                       </td>
                     </tr>
@@ -558,7 +509,7 @@ export function ReportForm12Page() {
                       รวมทั้งสิ้น {toThaiDigits(previewRows.length.toLocaleString('en-US'), useThaiNumerals)} คัน · มูลค่ารวม
                     </td>
                     <td className="p-3 text-right whitespace-nowrap border-r border-[#E4DCF5] dark:border-[#3B2D66] text-[#5B21B6] dark:text-violet-300">
-                      {formatPriceText(totalPrice, useThaiNumerals)}
+                      {formatForm12PriceText(totalPrice, useThaiNumerals)}
                     </td>
                     <td colSpan={3} className="p-3 text-left text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                       บาท

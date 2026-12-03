@@ -147,6 +147,56 @@ export function formatForm6Remarks(
   return sections.join('\n');
 }
 
+const GOV_LOCATION_PREFIX_RE =
+  /^(?:กอง|สำนัก|สำนักงาน|ฝ่าย|ส่วน|กลุ่มงาน|กรม|กระทรวง|เทศบาล|องค์การบริหาร|ศูนย์เครื่องจักรกล|ศูนย์ควบคุม)/u;
+
+const COMMERCIAL_LOCATION_PREFIX_RE =
+  /^(?:บริษัท|บจก\.?|บมจ\.?|บ\.|ห้างหุ้นส่วนจำกัด|ห้างหุ้นส่วนสามัญ|ห้างหุ้นส่วน|หจก\.?|หสม\.?|ห้าง\s|ร้าน|อู่|ศูนย์บริการ|ศูนย์ซ่อม|ศูนย์จำหน่าย|ศูนย์มาตรฐาน|ศูนย์ฯ|ศูนย์(?:โตโยต้า|ฮอนด้า|อีซูซุ|นิสสัน|มิตซูบิชิ|ฟอร์ด|มาสด้า|ซูซูกิ|เชฟโรเลต|ฮีโน่|เบนซ์|บีเอ็มดับเบิลยู|ยามาฮ่า|คาวาซากิ))/u;
+
+const COMMERCIAL_LOCATION_SUFFIX_RE =
+  /(?:จำกัด(?:\s*\(มหาชน\))?|\(มหาชน\)|เซอร์วิส|เซอวิส|มอเตอร์ส?|ออโต้|การช่าง|การยาง|co\.?,?\s*ltd\.?|ltd\.?|corp\.?|inc\.?|services?|motors?|auto|garage)$/iu;
+
+/**
+ * Format Form 6 repair location (`สถานที่ซ่อม`):
+ * - Preserves user-supplied explicit line breaks (normalizing internal spaces per line).
+ * - Keeps commercial companies / shops / service centers intact on a single line.
+ * - Splits government/agency unit names on spaces into separate lines, keeping
+ *   standalone numeric tokens (Arabic or Thai digits) attached to the preceding line.
+ */
+export function formatForm6RepairLocation(raw: string | null | undefined): string {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return '-';
+
+  if (/\r?\n/.test(trimmed)) {
+    const lines = trimmed
+      .split(/\r?\n/)
+      .map((line) => line.trim().replace(/\s+/g, ' '))
+      .filter(Boolean);
+    return lines.join('\n') || '-';
+  }
+
+  const normalized = trimmed.replace(/\s+/g, ' ');
+  const isCommercial =
+    COMMERCIAL_LOCATION_PREFIX_RE.test(normalized) ||
+    (!GOV_LOCATION_PREFIX_RE.test(normalized) && COMMERCIAL_LOCATION_SUFFIX_RE.test(normalized));
+
+  if (isCommercial) {
+    return normalized;
+  }
+
+  const tokens = normalized.split(' ').filter(Boolean);
+  const lines: string[] = [];
+  for (const token of tokens) {
+    if (/^[0-9๐-๙]+$/u.test(token) && lines.length > 0) {
+      lines[lines.length - 1] = `${lines[lines.length - 1]} ${token}`;
+    } else {
+      lines.push(token);
+    }
+  }
+
+  return lines.join('\n') || '-';
+}
+
 /**
  * Transform maintenance activities (MAINTENANCE_SEND / MAINTENANCE_COMPLETE) into ordered Form 6 rows.
  * Populates `วันตรวจรับ` strictly from `start_date` of `MAINTENANCE_COMPLETE`.
@@ -179,7 +229,7 @@ export function buildForm6Entries(activities: VehicleActivityRow[]): Form6Entry[
             pendingSend.details,
             pendingSend.repair_cost
           ),
-          location: pendingSend.location?.trim() || '-',
+          location: formatForm6RepairLocation(pendingSend.location),
           inspectionDateIso: null,
           remarks: formatForm6Remarks(pendingSend, null),
         });
@@ -190,7 +240,7 @@ export function buildForm6Entries(activities: VehicleActivityRow[]): Form6Entry[
 
     // MAINTENANCE_COMPLETE
     const odometerKm = act.odometer_km ?? pendingSend?.odometer_km ?? null;
-    const location = act.location?.trim() || pendingSend?.location?.trim() || '-';
+    const location = formatForm6RepairLocation(act.location?.trim() || pendingSend?.location);
     const items = normalizeItemsForEntry(
       act.repair_items?.length ? act.repair_items : pendingSend?.repair_items,
       act.details || pendingSend?.details,
@@ -217,7 +267,7 @@ export function buildForm6Entries(activities: VehicleActivityRow[]): Form6Entry[
         pendingSend.details,
         pendingSend.repair_cost
       ),
-      location: pendingSend.location?.trim() || '-',
+      location: formatForm6RepairLocation(pendingSend.location),
       inspectionDateIso: null,
       remarks: formatForm6Remarks(pendingSend, null),
     });

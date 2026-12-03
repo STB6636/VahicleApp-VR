@@ -104,7 +104,7 @@ export function PrintForm12Page() {
       } catch (err) {
         if (renderSeqRef.current === seq) {
           showToast(
-            err instanceof Error ? err.message : 'ไม่สามารถสร้างภาพแบบฟอร์ม แบบ ๑/๒ ได้',
+            err instanceof Error ? err.message : 'ไม่สามารถสร้างภาพแบบฟอร์ม แบบ 1 , 2 ได้',
             'error'
           );
         }

@@ -55,11 +55,11 @@ const ROUTE_META: Record<string, { title: string; subtitle: string; activeId: st
   '/reports': {
     activeId: 'reports',
     title: 'รายงานยานพาหนะ',
-    subtitle: 'แบบฟอร์มรายงานทะเบียนรถราชการ (แบบ 1 และ 2) และประวัติการซ่อมบำรุง (แบบ 6)',
+    subtitle: 'แบบฟอร์มรายงานทะเบียนรถราชการ (แบบ 1 , 2) และประวัติการซ่อมบำรุง (แบบ 6)',
   },
   '/reports/form-1-2': {
     activeId: 'reports',
-    title: 'รายงานแบบ 1 และ 2',
+    title: 'รายงานแบบ 1 , 2',
     subtitle: 'ทะเบียนรถประเภทรถประจำตำแหน่ง (แบบ ๑) และประเภทส่วนกลาง/รถรับรอง (แบบ ๒)',
   },
   '/reports/form-6': {
@@ -156,7 +156,7 @@ export function VehicleShell() {
             {
               id: 'reports-form-1-2',
               to: '/reports/form-1-2',
-              label: 'แบบ 1 และ 2',
+              label: 'แบบ 1 , 2',
               icon: 'fa-table-list',
             },
             {

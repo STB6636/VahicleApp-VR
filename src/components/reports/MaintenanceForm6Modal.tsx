@@ -308,7 +308,7 @@ export function MaintenanceForm6Modal({
                                   <>
                                     <td
                                       rowSpan={itemCount}
-                                      className="p-2.5 align-top text-slate-700 dark:text-slate-200 border-r border-b border-[#C4B5FD]/80 dark:border-[#4C3B80]"
+                                      className="p-2.5 align-top whitespace-pre-line break-words text-slate-700 dark:text-slate-200 border-r border-b border-[#C4B5FD]/80 dark:border-[#4C3B80]"
                                     >
                                       {toThaiDigits(entry.location || '-', useThaiNumerals)}
                                     </td>

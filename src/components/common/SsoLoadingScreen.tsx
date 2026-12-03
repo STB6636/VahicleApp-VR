@@ -38,7 +38,7 @@ function resolveLogoCandidates(rawUrl: string): { primary: string; fallback: str
   if (isGoogleDriveUrl(trimmed)) {
     const driveId = extractGoogleDriveId(trimmed);
     if (driveId) {
-      const normalized = `https://lh3.googleusercontent.com/d/${driveId}=w400`;
+      const normalized = `https://lh3.googleusercontent.com/d/${driveId}`;
       return {
         primary: normalized,
         fallback: trimmed !== normalized ? trimmed : '',
@@ -126,21 +126,24 @@ export function SsoLoadingScreen({ subtitle }: SsoLoadingScreenProps) {
             aria-hidden="true"
             className="bma-logo-aura-halo pointer-events-none absolute -inset-2 rounded-full"
           />
-          <div className="bma-logo-spin-glow relative flex h-20 w-20 items-center justify-center rounded-full bg-white/95 dark:bg-[#132E28]/95 border-2 border-emerald-300/80 dark:border-emerald-500/50 p-2.5">
-            {displaySrc ? (
+          {displaySrc ? (
+            <div className="bma-logo-spin-glow relative flex h-20 w-20 items-center justify-center bg-transparent">
               <img
                 src={displaySrc}
                 alt="ตราสัญลักษณ์หน่วยงาน"
+                referrerPolicy="no-referrer"
                 onError={handleImgError}
-                className="h-full w-full object-contain rounded-full"
+                className="h-full w-full object-contain bg-transparent"
               />
-            ) : (
+            </div>
+          ) : (
+            <div className="bma-logo-spin-glow relative flex h-20 w-20 items-center justify-center rounded-full bg-white/95 dark:bg-[#132E28]/95 border-2 border-emerald-300/80 dark:border-emerald-500/50 p-2.5">
               <i
                 aria-hidden="true"
                 className="fa-solid fa-building-shield text-3xl text-emerald-700 dark:text-emerald-300"
               />
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Heading + 3 Staggered Animated Loading Dots */}

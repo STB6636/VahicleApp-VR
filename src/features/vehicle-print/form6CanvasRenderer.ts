@@ -121,6 +121,33 @@ function normalizeItemsForEntry(
 }
 
 /**
+ * Format structured multi-line Form 6 remarks from paired/unpaired maintenance activities.
+ * Returns empty string when neither activity contains remarks or details.
+ */
+export function formatForm6Remarks(
+  sendAct: VehicleActivityRow | null,
+  completeAct: VehicleActivityRow | null
+): string {
+  const sections: string[] = [];
+
+  const sendLines = [sendAct?.remarks?.trim(), sendAct?.details?.trim()]
+    .filter((v): v is string => Boolean(v))
+    .map((v) => `- ${v}`);
+  if (sendLines.length > 0) {
+    sections.push(['กรณีส่งซ่อม', ...sendLines].join('\n'));
+  }
+
+  const completeLines = [completeAct?.remarks?.trim(), completeAct?.details?.trim()]
+    .filter((v): v is string => Boolean(v))
+    .map((v) => `- ${v}`);
+  if (completeLines.length > 0) {
+    sections.push(['หลังซ่อม/ผลการซ่อม', ...completeLines].join('\n'));
+  }
+
+  return sections.join('\n');
+}
+
+/**
  * Transform maintenance activities (MAINTENANCE_SEND / MAINTENANCE_COMPLETE) into ordered Form 6 rows.
  * Populates `วันตรวจรับ` strictly from `start_date` of `MAINTENANCE_COMPLETE`.
  */
@@ -154,7 +181,7 @@ export function buildForm6Entries(activities: VehicleActivityRow[]): Form6Entry[
           ),
           location: pendingSend.location?.trim() || '-',
           inspectionDateIso: null,
-          remarks: pendingSend.remarks?.trim() || pendingSend.document_no?.trim() || 'อยู่ระหว่างซ่อมบำรุง',
+          remarks: formatForm6Remarks(pendingSend, null),
         });
       }
       pendingSend = act;
@@ -169,10 +196,6 @@ export function buildForm6Entries(activities: VehicleActivityRow[]): Form6Entry[
       act.details || pendingSend?.details,
       act.repair_cost ?? pendingSend?.repair_cost ?? null
     );
-    const remarksParts = [
-      act.remarks?.trim() || pendingSend?.remarks?.trim(),
-      act.document_no?.trim() ? `เลขที่ ${act.document_no.trim()}` : null,
-    ].filter(Boolean);
 
     entries.push({
       seq: entries.length + 1,
@@ -180,7 +203,7 @@ export function buildForm6Entries(activities: VehicleActivityRow[]): Form6Entry[
       items,
       location,
       inspectionDateIso: act.start_date || null,
-      remarks: remarksParts.join(' · ') || '-',
+      remarks: formatForm6Remarks(pendingSend, act),
     });
     pendingSend = null;
   }
@@ -196,7 +219,7 @@ export function buildForm6Entries(activities: VehicleActivityRow[]): Form6Entry[
       ),
       location: pendingSend.location?.trim() || '-',
       inspectionDateIso: null,
-      remarks: pendingSend.remarks?.trim() || pendingSend.document_no?.trim() || 'อยู่ระหว่างซ่อมบำรุง',
+      remarks: formatForm6Remarks(pendingSend, null),
     });
   }
 

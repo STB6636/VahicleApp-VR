@@ -3,12 +3,21 @@
  */
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatConsolidatedOrg } from '@/lib/vehicleFormUtils';
 import { SsoLoadingScreen } from '@/components/common/SsoLoadingScreen';
 import { VehiclePhotoLightbox } from '@/components/vehicles/VehiclePhotoLightbox';
 import { VehicleActivitiesAllModal } from '@/components/vehicles/VehicleActivitiesAllModal';
+import { MaintenanceForm6Modal } from '@/components/reports/MaintenanceForm6Modal';
+import { DashboardPage } from '@/pages/DashboardPage';
+import { vehicleService } from '@/services/vehicleService';
 import { buildVehicleActivitiesReportHtml } from '@/lib/printVehicleActivities';
+import {
+  buildForm6Entries,
+  formatForm6Remarks,
+} from '@/features/vehicle-print/form6CanvasRenderer';
 import type { VehicleActivityRow, VehicleEnrichedRow } from '@/types/vehicle.types';
 
 const MOCK_VEHICLE = {
@@ -204,5 +213,371 @@ describe('Vehicle App v3.4 — Consolidated Org, Giant Swing Loading, Glass Ligh
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).toContain('กลุ่มงานกิจการพิเศษ · ส่วนตรวจและบังคับการ 1 · สำนักงานตรวจและบังคับการ');
     expect(html).toContain('1,500.00');
+  });
+});
+
+function makeMaintActivity(
+  overrides: Partial<VehicleActivityRow> & Pick<VehicleActivityRow, 'id' | 'activity_type'>
+): VehicleActivityRow {
+  return {
+    activity_code: `ACT-${overrides.id}`,
+    vehicle_id: 'veh-1',
+    activity_label_th:
+      overrides.activity_type === 'MAINTENANCE_SEND' ? 'ส่งซ่อมบำรุง' : 'ซ่อมบำรุงเสร็จสิ้น',
+    start_date: '2026-11-10',
+    end_date: null,
+    odometer_km: 12000,
+    location: 'อู่กลาง',
+    document_no: null,
+    details: null,
+    remarks: null,
+    repair_cost: null,
+    repair_items: null,
+    previous_status: 'NORMAL',
+    new_status: overrides.activity_type === 'MAINTENANCE_SEND' ? 'MAINTENANCE' : 'NORMAL',
+    recorded_by_name: 'นายผู้บันทึก',
+    recorded_at: '2026-11-10T09:00:00Z',
+    ...overrides,
+  } as unknown as VehicleActivityRow;
+}
+
+describe('Vehicle App v3.5 — Form 6 Structured Remarks & Transparent Agency Logo on Loading Screen', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  let originalLocalStorageDescriptor: PropertyDescriptor | undefined;
+  let storageMap: Map<string, string>;
+
+  beforeEach(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    storageMap = new Map<string, string>();
+    originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: {
+        getItem: (key: string) => (storageMap.has(key) ? storageMap.get(key)! : null),
+        setItem: (key: string, value: string) => {
+          storageMap.set(key, String(value));
+        },
+        removeItem: (key: string) => {
+          storageMap.delete(key);
+        },
+        clear: () => {
+          storageMap.clear();
+        },
+        key: (index: number) => Array.from(storageMap.keys())[index] ?? null,
+        get length() {
+          return storageMap.size;
+        },
+      },
+    });
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    document.body.innerHTML = '';
+    if (originalLocalStorageDescriptor) {
+      Object.defineProperty(window, 'localStorage', originalLocalStorageDescriptor);
+    }
+    vi.restoreAllMocks();
+  });
+
+  it('formatForm6Remarks & buildForm6Entries handle all 5 structured remark cases cleanly', () => {
+    // 1. Send-only with both remarks and details
+    const sendBoth = makeMaintActivity({
+      id: 's1',
+      activity_type: 'MAINTENANCE_SEND',
+      start_date: '2026-11-01',
+      remarks: 'แจ้งซ่อมด่วน',
+      details: 'เบรกมีเสียงดัง',
+      document_no: 'DOC-001',
+    });
+    expect(formatForm6Remarks(sendBoth, null)).toBe(
+      'กรณีส่งซ่อม\n- แจ้งซ่อมด่วน\n- เบรกมีเสียงดัง'
+    );
+    expect(buildForm6Entries([sendBoth])[0].remarks).toBe(
+      'กรณีส่งซ่อม\n- แจ้งซ่อมด่วน\n- เบรกมีเสียงดัง'
+    );
+
+    // 2. Send-only partial (only details, blank remarks)
+    const sendPartial = makeMaintActivity({
+      id: 's2',
+      activity_type: 'MAINTENANCE_SEND',
+      start_date: '2026-11-02',
+      remarks: '   ',
+      details: 'ตรวจเช็คระยะ 10,000 กม.',
+    });
+    expect(formatForm6Remarks(sendPartial, null)).toBe(
+      'กรณีส่งซ่อม\n- ตรวจเช็คระยะ 10,000 กม.'
+    );
+    expect(buildForm6Entries([sendPartial])[0].remarks).toBe(
+      'กรณีส่งซ่อม\n- ตรวจเช็คระยะ 10,000 กม.'
+    );
+
+    // 3. Paired send + complete with all 4 fields
+    const completeBoth = makeMaintActivity({
+      id: 'c1',
+      activity_type: 'MAINTENANCE_COMPLETE',
+      start_date: '2026-11-05',
+      remarks: 'ทดสอบวิ่งแล้วปกติ',
+      details: 'เปลี่ยนผ้าเบรกหน้า 1 ชุด',
+      document_no: 'INV-555',
+    });
+    const expectedAllFour = [
+      'กรณีส่งซ่อม',
+      '- แจ้งซ่อมด่วน',
+      '- เบรกมีเสียงดัง',
+      'หลังซ่อม/ผลการซ่อม',
+      '- ทดสอบวิ่งแล้วปกติ',
+      '- เปลี่ยนผ้าเบรกหน้า 1 ชุด',
+    ].join('\n');
+    expect(formatForm6Remarks(sendBoth, completeBoth)).toBe(expectedAllFour);
+    const pairedEntries = buildForm6Entries([sendBoth, completeBoth]);
+    expect(pairedEntries).toHaveLength(1);
+    expect(pairedEntries[0].remarks).toBe(expectedAllFour);
+    expect(pairedEntries[0].remarks).not.toContain('เลขที่');
+
+    // 4. Paired send + complete partial (send details only + complete remarks only)
+    const completePartial = makeMaintActivity({
+      id: 'c2',
+      activity_type: 'MAINTENANCE_COMPLETE',
+      start_date: '2026-11-06',
+      remarks: 'รับรถคืนเรียบร้อย',
+      details: '',
+    });
+    const expectedPartial = [
+      'กรณีส่งซ่อม',
+      '- ตรวจเช็คระยะ 10,000 กม.',
+      'หลังซ่อม/ผลการซ่อม',
+      '- รับรถคืนเรียบร้อย',
+    ].join('\n');
+    expect(formatForm6Remarks(sendPartial, completePartial)).toBe(expectedPartial);
+    expect(buildForm6Entries([sendPartial, completePartial])[0].remarks).toBe(expectedPartial);
+
+    // 5. Neither filled (even with document_no) -> empty string, no '-', 'อยู่ระหว่างซ่อมบำรุง', or 'เลขที่'
+    const sendEmpty = makeMaintActivity({
+      id: 's3',
+      activity_type: 'MAINTENANCE_SEND',
+      start_date: '2026-11-08',
+      remarks: null,
+      details: '   ',
+      document_no: 'REQ-999',
+    });
+    const completeEmpty = makeMaintActivity({
+      id: 'c3',
+      activity_type: 'MAINTENANCE_COMPLETE',
+      start_date: '2026-11-09',
+      remarks: '',
+      details: null,
+      document_no: 'INV-999',
+    });
+    expect(formatForm6Remarks(sendEmpty, null)).toBe('');
+    expect(formatForm6Remarks(sendEmpty, completeEmpty)).toBe('');
+    const unpairedEmptyEntry = buildForm6Entries([sendEmpty])[0];
+    expect(unpairedEmptyEntry.remarks).toBe('');
+    expect(unpairedEmptyEntry.remarks).not.toContain('-');
+    expect(unpairedEmptyEntry.remarks).not.toContain('อยู่ระหว่างซ่อมบำรุง');
+    expect(unpairedEmptyEntry.remarks).not.toContain('เลขที่');
+
+    const pairedEmptyEntry = buildForm6Entries([sendEmpty, completeEmpty])[0];
+    expect(pairedEmptyEntry.remarks).toBe('');
+    expect(pairedEmptyEntry.remarks).not.toContain('-');
+    expect(pairedEmptyEntry.remarks).not.toContain('อยู่ระหว่างซ่อมบำรุง');
+    expect(pairedEmptyEntry.remarks).not.toContain('เลขที่');
+  });
+
+  it('SsoLoadingScreen renders Google Drive agency logo without =w400, with no-referrer and transparent wrapper', () => {
+    const driveId = '1AbCdEfGhIjKlMnOpQrStUvWxYz';
+    window.localStorage.setItem(
+      'vehicleapp_portal_agency_logo_url',
+      `https://drive.google.com/file/d/${driveId}/view?usp=sharing`
+    );
+
+    act(() => {
+      root.render(React.createElement(SsoLoadingScreen));
+    });
+
+    const img = container.querySelector('img[alt="ตราสัญลักษณ์หน่วยงาน"]') as HTMLImageElement | null;
+    expect(img).not.toBeNull();
+    expect(img!.getAttribute('src')).toBe(`https://lh3.googleusercontent.com/d/${driveId}`);
+    expect(img!.getAttribute('src')).not.toContain('=w400');
+    expect(img!.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(img!.className).toContain('object-contain');
+    expect(img!.className).toContain('bg-transparent');
+    expect(img!.className).not.toContain('rounded-full');
+
+    const wrapper = img!.parentElement as HTMLElement;
+    expect(wrapper.className).toContain('bma-logo-spin-glow');
+    expect(wrapper.className).toContain('bg-transparent');
+    expect(wrapper.className).not.toContain('bg-white/95');
+    expect(wrapper.className).not.toContain('border-2');
+    expect(wrapper.className).not.toContain('p-2.5');
+  });
+
+  it('SsoLoadingScreen strips =w400 from cached lh3 URL and keeps circular glass badge only for fallback icon', () => {
+    const driveId = '1ZyXwVuTsRqPoNmLkJiHgFeDcBa';
+    window.localStorage.setItem(
+      'vehicleapp_portal_agency_logo_url',
+      `https://lh3.googleusercontent.com/d/${driveId}=w400`
+    );
+
+    act(() => {
+      root.render(React.createElement(SsoLoadingScreen));
+    });
+
+    const img = container.querySelector('img[alt="ตราสัญลักษณ์หน่วยงาน"]') as HTMLImageElement | null;
+    expect(img).not.toBeNull();
+    expect(img!.getAttribute('src')).toBe(`https://lh3.googleusercontent.com/d/${driveId}`);
+    expect(img!.getAttribute('src')).not.toContain('=w400');
+
+    // Empty cache -> fallback fa-building-shield inside circular glass badge
+    act(() => {
+      root.unmount();
+    });
+    window.localStorage.removeItem('vehicleapp_portal_agency_logo_url');
+    root = createRoot(container);
+    act(() => {
+      root.render(React.createElement(SsoLoadingScreen));
+    });
+
+    expect(container.querySelector('img[alt="ตราสัญลักษณ์หน่วยงาน"]')).toBeNull();
+    const fallbackIcon = container.querySelector('i.fa-building-shield') as HTMLElement | null;
+    expect(fallbackIcon).not.toBeNull();
+    const fallbackWrapper = fallbackIcon!.parentElement as HTMLElement;
+    expect(fallbackWrapper.className).toContain('rounded-full');
+    expect(fallbackWrapper.className).toContain('bg-white/95');
+    expect(fallbackWrapper.className).toContain('border-2');
+    expect(fallbackWrapper.className).toContain('p-2.5');
+  });
+
+  it('MaintenanceForm6Modal renders multi-line remarks with whitespace-pre-line and leaves empty remarks blank', () => {
+    const activities: VehicleActivityRow[] = [
+      makeMaintActivity({
+        id: 'm-send-1',
+        activity_type: 'MAINTENANCE_SEND',
+        start_date: '2026-11-01',
+        remarks: 'แจ้งซ่อมด่วน',
+        details: 'เบรกมีเสียงดัง',
+      }),
+      makeMaintActivity({
+        id: 'm-comp-1',
+        activity_type: 'MAINTENANCE_COMPLETE',
+        start_date: '2026-11-03',
+        remarks: 'ทดสอบวิ่งปกติ',
+        details: 'เปลี่ยนผ้าเบรก 1 ชุด',
+      }),
+      makeMaintActivity({
+        id: 'm-send-2',
+        activity_type: 'MAINTENANCE_SEND',
+        start_date: '2026-11-10',
+        remarks: null,
+        details: '   ',
+        document_no: 'DOC-999',
+      }),
+    ];
+
+    act(() => {
+      root.render(
+        React.createElement(MaintenanceForm6Modal, {
+          vehicle: MOCK_VEHICLE,
+          activities,
+          onClose: vi.fn(),
+        })
+      );
+    });
+
+    const tbodyRows = Array.from(document.querySelectorAll('tbody tr'));
+    expect(tbodyRows).toHaveLength(2);
+
+    const firstRemarksCell = tbodyRows[0].querySelector('td:last-child') as HTMLTableCellElement;
+    expect(firstRemarksCell.className).toContain('whitespace-pre-line');
+    expect(firstRemarksCell.className).toContain('break-words');
+    expect(firstRemarksCell.textContent).toContain('กรณีส่งซ่อม');
+    expect(firstRemarksCell.textContent).toContain('- แจ้งซ่อมด่วน');
+    expect(firstRemarksCell.textContent).toContain('หลังซ่อม/ผลการซ่อม');
+    expect(firstRemarksCell.textContent).toContain('- ทดสอบวิ่งปกติ');
+
+    const secondRemarksCell = tbodyRows[1].querySelector('td:last-child') as HTMLTableCellElement;
+    expect(secondRemarksCell.className).toContain('whitespace-pre-line');
+    expect(secondRemarksCell.className).toContain('break-words');
+    expect(secondRemarksCell.textContent).toBe('');
+  });
+
+  it('DashboardPage renders uniform table-fixed 5-column colgroup and wrap/align-top classes across urgent groups', async () => {
+    const expiredVehicle = {
+      ...MOCK_VEHICLE,
+      id: 'veh-exp',
+      vehicle_label: '1กข-1111 กรุงเทพมหานคร ทะเบียนยาวพิเศษมาก',
+      computed_status_code: 'EXPIRED',
+      status_code: 'EXPIRED',
+      current_expiry_date: '2026-10-01',
+    } as unknown as VehicleEnrichedRow;
+    const warningVehicle = {
+      ...MOCK_VEHICLE,
+      id: 'veh-warn',
+      vehicle_label: '2ขค-2222 กรุงเทพมหานคร',
+      computed_status_code: 'WARNING',
+      status_code: 'WARNING',
+      current_expiry_date: '2026-12-20',
+    } as unknown as VehicleEnrichedRow;
+
+    vi.spyOn(vehicleService, 'listVehicles').mockResolvedValue([expiredVehicle, warningVehicle]);
+    vi.spyOn(vehicleService, 'listRecentActivities').mockResolvedValue([]);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    act(() => {
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(
+            MemoryRouter,
+            null,
+            React.createElement(DashboardPage)
+          )
+        )
+      );
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    const tables = Array.from(container.querySelectorAll('table'));
+    expect(tables).toHaveLength(2);
+
+    const expectedWidths = ['w-[24%]', 'w-[24%]', 'w-[21%]', 'w-[16%]', 'w-[15%]'];
+    for (const table of tables) {
+      expect(table.className).toContain('table-fixed');
+      expect(table.className).toContain('w-full');
+      expect(table.className).toContain('min-w-[760px]');
+
+      const cols = Array.from(table.querySelectorAll('colgroup col'));
+      expect(cols).toHaveLength(5);
+      expect(cols.map((c) => c.className)).toEqual(expectedWidths);
+
+      const cells = Array.from(table.querySelectorAll('tbody tr:first-child td'));
+      expect(cells).toHaveLength(5);
+      for (const cell of cells) {
+        expect(cell.className).toContain('align-top');
+      }
+      expect(cells[0].className).toContain('break-words');
+      expect(cells[1].className).toContain('break-words');
+      expect(cells[2].className).toContain('break-words');
+      const col1Btn = cells[0].querySelector('button');
+      expect(col1Btn).not.toBeNull();
+      expect(col1Btn!.className).toContain('max-w-full');
+    }
+
+    queryClient.clear();
   });
 });

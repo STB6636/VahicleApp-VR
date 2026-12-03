@@ -320,9 +320,9 @@ export function MaintenanceForm6Modal({
                                     </td>
                                     <td
                                       rowSpan={itemCount}
-                                      className="p-2.5 align-top text-slate-600 dark:text-slate-300 border-b border-[#C4B5FD]/80 dark:border-[#4C3B80]"
+                                      className="p-2.5 align-top whitespace-pre-line break-words text-slate-600 dark:text-slate-300 border-b border-[#C4B5FD]/80 dark:border-[#4C3B80]"
                                     >
-                                      {toThaiDigits(entry.remarks || '-', useThaiNumerals)}
+                                      {entry.remarks ? toThaiDigits(entry.remarks, useThaiNumerals) : ''}
                                     </td>
                                   </>
                                 )}

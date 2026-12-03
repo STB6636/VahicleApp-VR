@@ -193,7 +193,14 @@ export function DashboardPage() {
                   </div>
 
                   <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left">
+                    <table className="table-fixed w-full min-w-[760px] text-sm text-left">
+                      <colgroup>
+                        <col className="w-[24%]" />
+                        <col className="w-[24%]" />
+                        <col className="w-[21%]" />
+                        <col className="w-[16%]" />
+                        <col className="w-[15%]" />
+                      </colgroup>
                       <thead className="bg-white dark:bg-[#1B1430] text-[11px] font-bold text-slate-500 dark:text-slate-400 border-b border-violet-100/70 dark:border-[#3B2D66]">
                         <tr>
                           <th className="px-4 py-2">ประเภท / ทะเบียน</th>
@@ -208,35 +215,35 @@ export function DashboardPage() {
                           const posLevel = formatVehicleCaretakerPositionLevel(v);
                           return (
                             <tr key={v.id} className="hover:bg-[#FAF8FF] dark:hover:bg-white/5">
-                              <td className="px-4 py-3">
+                              <td className="px-4 py-3 align-top break-words">
                                 <button
                                   type="button"
                                   onClick={() => setDetailVehicle(v)}
-                                  className="text-left group"
+                                  className="max-w-full text-left group break-words"
                                 >
-                                  <p className="font-bold text-slate-800 dark:text-white group-hover:text-[#6D28D9] dark:group-hover:text-violet-300">
+                                  <p className="font-bold text-slate-800 dark:text-white group-hover:text-[#6D28D9] dark:group-hover:text-violet-300 break-words">
                                     {v.vehicle_label}
                                   </p>
-                                  <p className="text-xs text-slate-500">{v.vehicle_type_name}</p>
+                                  <p className="text-xs text-slate-500 break-words">{v.vehicle_type_name}</p>
                                 </button>
                               </td>
-                              <td className="px-4 py-3">
-                                <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                              <td className="px-4 py-3 align-top break-words">
+                                <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 break-words">
                                   {v.caretaker_name || '-'}
                                 </p>
                                 {posLevel && (
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 break-words">
                                     {posLevel}
                                   </p>
                                 )}
                               </td>
-                              <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">
+                              <td className="px-4 py-3 align-top text-xs text-slate-600 dark:text-slate-300 break-words">
                                 {v.department_name || v.office_name || '-'}
                               </td>
-                              <td className="px-4 py-3 font-mono text-xs whitespace-nowrap">
+                              <td className="px-4 py-3 align-top font-mono text-xs whitespace-nowrap">
                                 {formatThaiDate(v.current_expiry_date)}
                               </td>
-                              <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <td className="px-4 py-3 align-top text-right whitespace-nowrap">
                                 <button
                                   type="button"
                                   onClick={() =>

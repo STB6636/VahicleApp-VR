@@ -60,6 +60,23 @@ interface PageState {
   y: number;
 }
 
+export function buildForm12HeaderOrgText(params: {
+  departmentName?: string | null;
+  reportHeaderSub?: string | null;
+  reportHeaderOrg?: string | null;
+}): string {
+  const dept = params.departmentName?.trim() || '';
+  const sub = params.reportHeaderSub?.trim() || '';
+  const org = params.reportHeaderOrg?.trim() || 'สำนักเทศกิจ';
+  const parts: string[] = [];
+  for (const seg of [dept, sub, org]) {
+    if (seg && !parts.includes(seg)) {
+      parts.push(seg);
+    }
+  }
+  return parts.join(' ');
+}
+
 export function formatForm12PriceText(
   price: number | string | null | undefined,
   useThaiNumerals: boolean
@@ -211,13 +228,15 @@ function drawForm12Header(
   ctx.fillText(titleText, A4_LANDSCAPE_WIDTH / 2, y);
   y += 66;
 
-  // Centered subtitle
-  ctx.font = `600 40px ${PRINT_FONT_FAMILY}`;
-  ctx.fillText(
-    toThaiDigits(`ทะเบียนรถของ ${orgText}`, useThaiNumerals),
-    A4_LANDSCAPE_WIDTH / 2,
-    y
-  );
+  // Centered subtitle (step down font size cleanly if very long — never squish Thai glyphs with maxWidth)
+  const subtitleText = toThaiDigits(`ทะเบียนรถของ ${orgText}`, useThaiNumerals);
+  for (let fs = 40; fs >= 28; fs -= 2) {
+    ctx.font = `600 ${fs}px ${PRINT_FONT_FAMILY}`;
+    if (ctx.measureText(subtitleText).width <= CONTENT_W) {
+      break;
+    }
+  }
+  ctx.fillText(subtitleText, A4_LANDSCAPE_WIDTH / 2, y);
   y += 66;
 
   const tableTopY = y;

@@ -55,7 +55,10 @@ export function parseAppSettings(rows: AppSettingRow[]): ParsedAppSettings {
     notificationMaxItems: parseIntClamped(rawMap.notification_max_items, 30, 5, 100),
     notifyMaintenanceStatus: rawMap.notify_maintenance_status?.trim().toLowerCase() !== 'false',
     reportHeaderOrg: rawMap.report_header_org?.trim() || 'สำนักเทศกิจ กรุงเทพมหานคร',
-    reportHeaderSub: rawMap.report_header_sub?.trim() || 'สำนักงานตรวจและบังคับการ',
+    reportHeaderSub:
+      'report_header_sub' in rawMap
+        ? (rawMap.report_header_sub ?? '').trim()
+        : 'สำนักงานตรวจและบังคับการ',
     gasDriveBridgeUrl: rawMap.gas_drive_bridge_url?.trim() || '',
     activityFolderId: rawMap.activity_folder_id?.trim() || '',
     vesselLicenseFolderId: rawMap.vessel_license_folder_id?.trim() || '',

@@ -13,7 +13,10 @@ import {
   consumePrintJobPayload,
   type Form12PrintPayload,
 } from '@/features/vehicle-print/vehiclePrintNavigation';
-import { renderForm12Pages } from '@/features/vehicle-print/form12CanvasRenderer';
+import {
+  buildForm12HeaderOrgText,
+  renderForm12Pages,
+} from '@/features/vehicle-print/form12CanvasRenderer';
 
 function parseUsageType(raw: string | null): VehicleUsageType {
   return raw?.toUpperCase() === 'POSITION' ? 'POSITION' : 'CENTRAL';
@@ -38,14 +41,17 @@ export function PrintForm12Page() {
   const [useThaiNumerals, setUseThaiNumerals] = useState(true);
   const [headerOrgText, setHeaderOrgText] = useState(
     () =>
-      jobPayload?.headerOrgText ||
-      (jobPayload?.departmentName
-        ? `สำนักเทศกิจ · ${jobPayload.departmentName}`
-        : settings.reportHeaderOrg || 'สำนักเทศกิจ')
+      jobPayload?.headerOrgText?.trim() ||
+      buildForm12HeaderOrgText({
+        departmentName: jobPayload?.departmentName,
+        reportHeaderSub: settings.reportHeaderSub,
+        reportHeaderOrg: settings.reportHeaderOrg,
+      })
   );
   const [rendering, setRendering] = useState(false);
   const [pageDataUrls, setPageDataUrls] = useState<string[]>([]);
   const renderSeqRef = useRef(0);
+  const userEditedHeaderRef = useRef(false);
 
   // Fallback to live vehicles if opened directly, refreshed, or when user switches form type in Options
   const needsLiveVehicles = !jobPayload || usageType !== jobPayload.usageType;
@@ -60,10 +66,21 @@ export function PrintForm12Page() {
   });
 
   useEffect(() => {
-    if (!jobPayload?.headerOrgText && settings.reportHeaderOrg) {
-      setHeaderOrgText((prev) => prev || settings.reportHeaderOrg);
+    if (!jobPayload?.headerOrgText?.trim() && !userEditedHeaderRef.current) {
+      setHeaderOrgText(
+        buildForm12HeaderOrgText({
+          departmentName: jobPayload?.departmentName,
+          reportHeaderSub: settings.reportHeaderSub,
+          reportHeaderOrg: settings.reportHeaderOrg,
+        })
+      );
     }
-  }, [jobPayload?.headerOrgText, settings.reportHeaderOrg]);
+  }, [
+    jobPayload?.headerOrgText,
+    jobPayload?.departmentName,
+    settings.reportHeaderSub,
+    settings.reportHeaderOrg,
+  ]);
 
   const effectiveVehicles = useMemo<VehicleEnrichedRow[] | null>(() => {
     if (jobPayload && usageType === jobPayload.usageType) {
@@ -159,8 +176,11 @@ export function PrintForm12Page() {
         <input
           type="text"
           value={headerOrgText}
-          onChange={(e) => setHeaderOrgText(e.target.value)}
-          placeholder="เช่น สำนักเทศกิจ · กลุ่มงานยานพาหนะ"
+          onChange={(e) => {
+            userEditedHeaderRef.current = true;
+            setHeaderOrgText(e.target.value);
+          }}
+          placeholder="เช่น ฝ่ายบริหารงานทั่วไป สำนักงานตรวจและบังคับการ สำนักเทศกิจ กรุงเทพมหานคร"
           className="bma-input text-xs"
         />
       </div>

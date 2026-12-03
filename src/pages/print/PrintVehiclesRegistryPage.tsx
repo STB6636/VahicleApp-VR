@@ -45,16 +45,19 @@ export function PrintVehiclesRegistryPage() {
     () => jobPayload?.reportHeaderOrg || settings.reportHeaderOrg
   );
   const [reportHeaderSub, setReportHeaderSub] = useState(
-    () => jobPayload?.reportHeaderSub || settings.reportHeaderSub
+    () => (jobPayload ? jobPayload.reportHeaderSub : settings.reportHeaderSub)
   );
   const [rendering, setRendering] = useState(false);
   const [pageDataUrls, setPageDataUrls] = useState<string[]>([]);
   const renderSeqRef = useRef(0);
+  const userEditedSubRef = useRef(false);
 
   useEffect(() => {
     if (!jobPayload) {
       setReportHeaderOrg((prev) => prev || settings.reportHeaderOrg);
-      setReportHeaderSub((prev) => prev || settings.reportHeaderSub);
+      if (!userEditedSubRef.current) {
+        setReportHeaderSub(settings.reportHeaderSub);
+      }
     }
   }, [jobPayload, settings.reportHeaderOrg, settings.reportHeaderSub]);
 
@@ -132,7 +135,10 @@ export function PrintVehiclesRegistryPage() {
           <input
             type="text"
             value={reportHeaderSub}
-            onChange={(e) => setReportHeaderSub(e.target.value)}
+            onChange={(e) => {
+              userEditedSubRef.current = true;
+              setReportHeaderSub(e.target.value);
+            }}
             className="bma-input text-xs"
           />
         </div>

@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  buildForm12HeaderOrgText,
   buildForm12RowData,
   formatForm12CarName,
   formatForm12Org,
@@ -15,6 +16,7 @@ import {
   formatForm12Spec,
   renderForm12Pages,
 } from '@/features/vehicle-print/form12CanvasRenderer';
+import { parseAppSettings } from '@/hooks/useAppSettings';
 import {
   buildForm6Entries,
   formatForm6RepairLocation,
@@ -24,9 +26,15 @@ import { VehicleShell } from '@/components/layout/VehicleShell';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { MaintenanceForm6Modal } from '@/components/reports/MaintenanceForm6Modal';
 import { ReportForm12Page } from '@/pages/ReportForm12Page';
+import { PrintForm12Page } from '@/pages/print/PrintForm12Page';
+import { PrintVehiclesRegistryPage } from '@/pages/print/PrintVehiclesRegistryPage';
+import * as vehiclePrintNavigation from '@/features/vehicle-print/vehiclePrintNavigation';
+import * as form12CanvasRenderer from '@/features/vehicle-print/form12CanvasRenderer';
+import * as registryCanvasRenderer from '@/features/vehicle-print/registryCanvasRenderer';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { vehicleService } from '@/services/vehicleService';
 import { portalDirectoryService } from '@/services/portalDirectoryService';
-import type { VehicleActivityRow, VehicleEnrichedRow } from '@/types/vehicle.types';
+import type { AppSettingRow, VehicleActivityRow, VehicleEnrichedRow } from '@/types/vehicle.types';
 
 function makeVehicle(overrides: Partial<VehicleEnrichedRow> = {}): VehicleEnrichedRow {
   return {
@@ -711,5 +719,612 @@ describe('Vehicle App v3.7 — Edge Cases & Canvas Draw-Call Verification', () =
       getContextSpy.mockRestore();
       toDataUrlSpy.mockRestore();
     }
+  });
+});
+
+describe('Vehicle App v3.8 — Form 1 , 2 Header Org Builder, report_header_sub Preservation & DOM Preview', () => {
+  it('buildForm12HeaderOrgText formats all-departments, selected department, blank sub, dedup, and empty org fallback', () => {
+    // All-departments (no departmentName)
+    expect(
+      buildForm12HeaderOrgText({
+        departmentName: undefined,
+        reportHeaderSub: 'สำนักงานตรวจและบังคับการ',
+        reportHeaderOrg: 'สำนักเทศกิจ กรุงเทพมหานคร',
+      })
+    ).toBe('สำนักงานตรวจและบังคับการ สำนักเทศกิจ กรุงเทพมหานคร');
+
+    // Selected department
+    expect(
+      buildForm12HeaderOrgText({
+        departmentName: 'ฝ่ายบริหารงานทั่วไป',
+        reportHeaderSub: 'สำนักงานตรวจและบังคับการ',
+        reportHeaderOrg: 'สำนักเทศกิจ กรุงเทพมหานคร',
+      })
+    ).toBe('ฝ่ายบริหารงานทั่วไป สำนักงานตรวจและบังคับการ สำนักเทศกิจ กรุงเทพมหานคร');
+
+    // Blank reportHeaderSub
+    expect(
+      buildForm12HeaderOrgText({
+        departmentName: 'ฝ่ายบริหารงานทั่วไป',
+        reportHeaderSub: '',
+        reportHeaderOrg: 'สำนักเทศกิจ กรุงเทพมหานคร',
+      })
+    ).toBe('ฝ่ายบริหารงานทั่วไป สำนักเทศกิจ กรุงเทพมหานคร');
+
+    expect(
+      buildForm12HeaderOrgText({
+        departmentName: null,
+        reportHeaderSub: '   ',
+        reportHeaderOrg: 'สำนักเทศกิจ กรุงเทพมหานคร',
+      })
+    ).toBe('สำนักเทศกิจ กรุงเทพมหานคร');
+
+    // Deduplication when dept === sub
+    expect(
+      buildForm12HeaderOrgText({
+        departmentName: 'สำนักงานตรวจและบังคับการ',
+        reportHeaderSub: 'สำนักงานตรวจและบังคับการ',
+        reportHeaderOrg: 'สำนักเทศกิจ กรุงเทพมหานคร',
+      })
+    ).toBe('สำนักงานตรวจและบังคับการ สำนักเทศกิจ กรุงเทพมหานคร');
+
+    // Empty reportHeaderOrg fallback to 'สำนักเทศกิจ'
+    expect(
+      buildForm12HeaderOrgText({
+        departmentName: null,
+        reportHeaderSub: '',
+        reportHeaderOrg: '',
+      })
+    ).toBe('สำนักเทศกิจ');
+
+    expect(
+      buildForm12HeaderOrgText({
+        departmentName: 'ฝ่ายบริหารงานทั่วไป',
+        reportHeaderSub: null,
+        reportHeaderOrg: '   ',
+      })
+    ).toBe('ฝ่ายบริหารงานทั่วไป สำนักเทศกิจ');
+  });
+
+  it('parseAppSettings defaults missing report_header_sub and preserves explicit empty string', () => {
+    const missing = parseAppSettings([]);
+    expect(missing.reportHeaderSub).toBe('สำนักงานตรวจและบังคับการ');
+
+    const cleared = parseAppSettings([
+      {
+        key: 'report_header_sub',
+        value: '',
+        description: '',
+        setting_group: 'report',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ]);
+    expect(cleared.reportHeaderSub).toBe('');
+
+    const whitespaceCleared = parseAppSettings([
+      {
+        key: 'report_header_sub',
+        value: '   ',
+        description: '',
+        setting_group: 'report',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ]);
+    expect(whitespaceCleared.reportHeaderSub).toBe('');
+
+    const custom = parseAppSettings([
+      {
+        key: 'report_header_sub',
+        value: '  สำนักงานตรวจและบังคับการ  ',
+        description: '',
+        setting_group: 'report',
+        updated_at: '2026-01-01T00:00:00Z',
+      },
+    ]);
+    expect(custom.reportHeaderSub).toBe('สำนักงานตรวจและบังคับการ');
+  });
+
+  it('renderForm12Pages steps down subtitle font size cleanly without passing maxWidth to fillText', async () => {
+    const fillTextCalls: Array<{ args: unknown[]; font: string }> = [];
+    const mockCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'top',
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      setLineDash: vi.fn(),
+      measureText: vi.fn(function (this: { font: string }, text: string) {
+        const match = /(\d+)px/.exec(this.font);
+        const px = match ? Number(match[1]) : 40;
+        return { width: text.length * px * 1.2 };
+      }),
+      fillText: vi.fn(function (this: { font: string }, ...args: unknown[]) {
+        fillTextCalls.push({ args, font: this.font });
+      }),
+    } as unknown as CanvasRenderingContext2D;
+
+    const getContextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(mockCtx);
+    const toDataUrlSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+      .mockReturnValue('data:image/png;base64,stub');
+
+    try {
+      const longOrg =
+        'ฝ่ายบริหารงานทั่วไปและประสานงานราชการส่วนกลาง สำนักงานตรวจและบังคับการ สำนักเทศกิจ กรุงเทพมหานคร';
+      await renderForm12Pages({
+        usageType: 'POSITION',
+        vehicles: [makeVehicle()],
+        headerOrgText: longOrg,
+        useThaiNumerals: false,
+      });
+
+      const subtitleCall = fillTextCalls.find(
+        (c) => typeof c.args[0] === 'string' && c.args[0].startsWith('ทะเบียนรถของ ')
+      );
+      expect(subtitleCall).toBeDefined();
+      // Never pass 4th maxWidth arg to fillText
+      expect(subtitleCall!.args).toHaveLength(3);
+      // Font size stepped down below 40px
+      expect(subtitleCall!.font).not.toContain('40px');
+      expect(subtitleCall!.font).toMatch(/600 (38|36|34|32|30|28)px/);
+    } finally {
+      getContextSpy.mockRestore();
+      toDataUrlSpy.mockRestore();
+    }
+  });
+
+  describe('ReportForm12Page DOM Header Preview', () => {
+    let container: HTMLDivElement;
+    let root: Root;
+
+    beforeEach(() => {
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+      vi.restoreAllMocks();
+    });
+
+    afterEach(() => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+      document.body.innerHTML = '';
+      vi.restoreAllMocks();
+    });
+
+    it('renders default "ทะเบียนรถของ สำนักงานตรวจและบังคับการ สำนักเทศกิจ กรุงเทพมหานคร" and updates when selecting "ฝ่ายบริหารงานทั่วไป"', async () => {
+      vi.spyOn(vehicleService, 'listVehicles').mockResolvedValue([
+        makeVehicle({
+          department_id: 'dept-admin',
+          department_name: 'ฝ่ายบริหารงานทั่วไป',
+        }),
+      ]);
+      vi.spyOn(vehicleService, 'listSettings').mockResolvedValue([]);
+      vi.spyOn(portalDirectoryService, 'listOrgUnits').mockResolvedValue([
+        {
+          id: 'off-1',
+          parent_id: null,
+          level_no: 2,
+          name_th: 'สำนักงานตรวจและบังคับการ',
+          sort_order: 1,
+          is_active: true,
+        },
+        {
+          id: 'dept-admin',
+          parent_id: 'off-1',
+          level_no: 3,
+          name_th: 'ฝ่ายบริหารงานทั่วไป',
+          sort_order: 1,
+          is_active: true,
+        },
+      ]);
+
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+
+      await act(async () => {
+        root.render(
+          React.createElement(
+            QueryClientProvider,
+            { client: queryClient },
+            React.createElement(ReportForm12Page)
+          )
+        );
+      });
+
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+
+      // Default "ทุกส่วน/ฝ่าย (ทั้งหน่วยงาน)"
+      expect(container.textContent).toContain(
+        'ทะเบียนรถของ สำนักงานตรวจและบังคับการ สำนักเทศกิจ กรุงเทพมหานคร'
+      );
+
+      // Select "ฝ่ายบริหารงานทั่วไป"
+      const select = container.querySelector<HTMLSelectElement>('#form12-dept-select');
+      expect(select).not.toBeNull();
+      const nativeValueSetter = Object.getOwnPropertyDescriptor(
+        HTMLSelectElement.prototype,
+        'value'
+      )?.set;
+      await act(async () => {
+        nativeValueSetter?.call(select, 'dept-admin');
+        select!.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+
+      expect(container.textContent).toContain(
+        'ทะเบียนรถของ ฝ่ายบริหารงานทั่วไป สำนักงานตรวจและบังคับการ สำนักเทศกิจ กรุงเทพมหานคร'
+      );
+    });
+
+    it('does not inject Lv2 adminScope.org_unit_name when selectedDeptId is empty, but injects Lv3 adminScope.org_unit_name', async () => {
+      vi.spyOn(vehicleService, 'listVehicles').mockResolvedValue([makeVehicle()]);
+      vi.spyOn(vehicleService, 'listSettings').mockResolvedValue([]);
+      vi.spyOn(portalDirectoryService, 'listOrgUnits').mockResolvedValue([]);
+
+      // Lv2-locked admin scope
+      useAuthStore.setState({
+        user: {
+          id: 'u-lv2',
+          username: 'lv2admin',
+          email: 'lv2@bma.go.th',
+          role: 'ADMIN',
+          admin_scope: {
+            scope_level_no: 2,
+            org_unit_id: 'off-1',
+            org_unit_name: 'สำนักงานสายตรวจ',
+          },
+        } as never,
+        appPermission: null,
+      });
+
+      const qcLv2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => {
+        root.render(
+          React.createElement(
+            QueryClientProvider,
+            { client: qcLv2 },
+            React.createElement(ReportForm12Page)
+          )
+        );
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      expect(container.textContent).toContain(
+        'ทะเบียนรถของ สำนักงานตรวจและบังคับการ สำนักเทศกิจ กรุงเทพมหานคร'
+      );
+      expect(container.textContent).not.toContain('ทะเบียนรถของ สำนักงานสายตรวจ');
+
+      // Lv3-locked admin scope
+      const qcLv3 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => {
+        useAuthStore.setState({
+          user: {
+            id: 'u-lv3',
+            username: 'lv3admin',
+            email: 'lv3@bma.go.th',
+            role: 'ADMIN',
+            admin_scope: {
+              scope_level_no: 3,
+              org_unit_id: 'dept-admin',
+              org_unit_name: 'ฝ่ายบริหารงานทั่วไป',
+            },
+          } as never,
+          appPermission: null,
+        });
+        root.render(
+          React.createElement(
+            QueryClientProvider,
+            { client: qcLv3 },
+            React.createElement(ReportForm12Page, { key: 'lv3-instance' })
+          )
+        );
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      expect(container.textContent).toContain(
+        'ทะเบียนรถของ ฝ่ายบริหารงานทั่วไป สำนักงานตรวจและบังคับการ สำนักเทศกิจ กรุงเทพมหานคร'
+      );
+
+      await act(async () => {
+        useAuthStore.setState({ user: null, appPermission: null });
+      });
+    });
+  });
+
+  describe('PrintForm12Page & PrintVehiclesRegistryPage Async Settings & Edit Guards', () => {
+    let container: HTMLDivElement;
+    let root: Root;
+
+    beforeEach(() => {
+      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+      container = document.createElement('div');
+      document.body.appendChild(container);
+      root = createRoot(container);
+      vi.restoreAllMocks();
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    });
+
+    afterEach(() => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+      document.body.innerHTML = '';
+      vi.restoreAllMocks();
+    });
+
+    const openOptionsPanel = async () => {
+      const btn = Array.from(container.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('ตัวเลือกเอกสาร')
+      );
+      expect(btn).toBeDefined();
+      await act(async () => {
+        btn!.click();
+      });
+    };
+
+    const setInputValue = async (input: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      await act(async () => {
+        setter?.call(input, value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    };
+
+    const makeSetting = (key: string, value: string): AppSettingRow => ({
+      key,
+      value,
+      description: '',
+      setting_group: 'report',
+      updated_at: '2026-01-01T00:00:00Z',
+    });
+
+    it('PrintForm12Page syncs async settings (including cleared report_header_sub), respects userEditedHeaderRef, and shows updated placeholder', async () => {
+      let resolveSettings!: (rows: AppSettingRow[]) => void;
+      const settingsPromise = new Promise<AppSettingRow[]>((resolve) => {
+        resolveSettings = resolve;
+      });
+      vi.spyOn(vehicleService, 'listSettings').mockReturnValue(settingsPromise);
+      vi.spyOn(vehicleService, 'listVehicles').mockResolvedValue([makeVehicle()]);
+      vi.spyOn(form12CanvasRenderer, 'renderForm12Pages').mockResolvedValue([
+        'data:image/png;base64,stub',
+      ]);
+
+      const qc1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => {
+        root.render(
+          React.createElement(
+            QueryClientProvider,
+            { client: qc1 },
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ['/print/form-1-2?type=POSITION'] },
+              React.createElement(PrintForm12Page)
+            )
+          )
+        );
+      });
+
+      await openOptionsPanel();
+      const input1 = container.querySelector<HTMLInputElement>('input[type="text"]');
+      expect(input1).not.toBeNull();
+      expect(input1!.placeholder).toBe(
+        'เช่น ฝ่ายบริหารงานทั่วไป สำนักงานตรวจและบังคับการ สำนักเทศกิจ กรุงเทพมหานคร'
+      );
+      expect(input1!.value).toBe('สำนักงานตรวจและบังคับการ สำนักเทศกิจ กรุงเทพมหานคร');
+
+      // Async settings resolve with intentionally blank report_header_sub
+      await act(async () => {
+        resolveSettings([
+          makeSetting('report_header_sub', ''),
+          makeSetting('report_header_org', 'สำนักเทศกิจ กทม.'),
+        ]);
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      expect(input1!.value).toBe('สำนักเทศกิจ กทม.');
+
+      // Second mount: user edits header input BEFORE async settings resolve -> must NOT be overwritten
+      let resolveSettings2!: (rows: AppSettingRow[]) => void;
+      const settingsPromise2 = new Promise<AppSettingRow[]>((resolve) => {
+        resolveSettings2 = resolve;
+      });
+      vi.spyOn(vehicleService, 'listSettings').mockReturnValue(settingsPromise2);
+
+      const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => {
+        root.render(
+          React.createElement(
+            QueryClientProvider,
+            { client: qc2 },
+            React.createElement(
+              MemoryRouter,
+              { key: 'pf12-edited', initialEntries: ['/print/form-1-2?type=POSITION'] },
+              React.createElement(PrintForm12Page)
+            )
+          )
+        );
+      });
+
+      await openOptionsPanel();
+      const input2 = container.querySelector<HTMLInputElement>('input[type="text"]');
+      expect(input2).not.toBeNull();
+      await setInputValue(input2!, 'หน่วยงานกำหนดเอง');
+      expect(input2!.value).toBe('หน่วยงานกำหนดเอง');
+
+      await act(async () => {
+        resolveSettings2([
+          makeSetting('report_header_sub', 'สำนักงานใหม่'),
+          makeSetting('report_header_org', 'สำนักเทศกิจ กรุงเทพมหานคร'),
+        ]);
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      expect(input2!.value).toBe('หน่วยงานกำหนดเอง');
+
+      // Third mount: whitespace-only jobPayload.headerOrgText still syncs when async settings resolve
+      vi.spyOn(vehiclePrintNavigation, 'consumePrintJobPayload').mockReturnValue({
+        usageType: 'POSITION',
+        vehicles: [makeVehicle()],
+        headerOrgText: '   ',
+        departmentName: 'ฝ่ายบริหารงานทั่วไป',
+      });
+      vi.spyOn(vehicleService, 'listSettings').mockResolvedValue([
+        makeSetting('report_header_sub', ''),
+        makeSetting('report_header_org', 'สำนักเทศกิจ กรุงเทพมหานคร'),
+      ]);
+
+      const qc3 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => {
+        root.render(
+          React.createElement(
+            QueryClientProvider,
+            { client: qc3 },
+            React.createElement(
+              MemoryRouter,
+              { key: 'pf12-ws-job', initialEntries: ['/print/form-1-2?job=ws-1'] },
+              React.createElement(PrintForm12Page)
+            )
+          )
+        );
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      await openOptionsPanel();
+      const input3 = container.querySelector<HTMLInputElement>('input[type="text"]');
+      expect(input3!.value).toBe('ฝ่ายบริหารงานทั่วไป สำนักเทศกิจ กรุงเทพมหานคร');
+    });
+
+    it('PrintVehiclesRegistryPage preserves empty reportHeaderSub from jobPayload, async settings, and user clear', async () => {
+      vi.spyOn(vehicleService, 'listVehicles').mockResolvedValue([makeVehicle()]);
+      vi.spyOn(registryCanvasRenderer, 'renderRegistryPages').mockResolvedValue([
+        'data:image/png;base64,stub',
+      ]);
+
+      // Case 1: jobPayload has intentionally empty reportHeaderSub: ''
+      vi.spyOn(vehiclePrintNavigation, 'consumePrintJobPayload').mockReturnValue({
+        vehicles: [makeVehicle()],
+        reportHeaderOrg: 'สำนักเทศกิจ กรุงเทพมหานคร',
+        reportHeaderSub: '',
+        preparedByName: 'ทดสอบ',
+        printedAtIso: '2026-12-03',
+      });
+      vi.spyOn(vehicleService, 'listSettings').mockResolvedValue([]);
+
+      const qcJob = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => {
+        root.render(
+          React.createElement(
+            QueryClientProvider,
+            { client: qcJob },
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ['/print/vehicles?job=reg-empty'] },
+              React.createElement(PrintVehiclesRegistryPage)
+            )
+          )
+        );
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      await openOptionsPanel();
+      const inputs1 = container.querySelectorAll<HTMLInputElement>('input[type="text"]');
+      expect(inputs1).toHaveLength(2);
+      expect(inputs1[1].value).toBe('');
+
+      // Case 2: direct-open (!jobPayload) where async settings resolve report_header_sub: ''
+      vi.spyOn(vehiclePrintNavigation, 'consumePrintJobPayload').mockReturnValue(null);
+      let resolveDirectSettings!: (rows: AppSettingRow[]) => void;
+      vi.spyOn(vehicleService, 'listSettings').mockReturnValue(
+        new Promise<AppSettingRow[]>((resolve) => {
+          resolveDirectSettings = resolve;
+        })
+      );
+
+      const qcDirect = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => {
+        root.render(
+          React.createElement(
+            QueryClientProvider,
+            { client: qcDirect },
+            React.createElement(
+              MemoryRouter,
+              { key: 'reg-direct-empty', initialEntries: ['/print/vehicles'] },
+              React.createElement(PrintVehiclesRegistryPage)
+            )
+          )
+        );
+      });
+
+      await openOptionsPanel();
+      const inputs2 = container.querySelectorAll<HTMLInputElement>('input[type="text"]');
+      expect(inputs2[1].value).toBe('สำนักงานตรวจและบังคับการ');
+
+      await act(async () => {
+        resolveDirectSettings([makeSetting('report_header_sub', '')]);
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      expect(inputs2[1].value).toBe('');
+
+      // Case 3: direct-open where user clears reportHeaderSub BEFORE async settings resolve non-empty value
+      let resolveUserClearSettings!: (rows: AppSettingRow[]) => void;
+      vi.spyOn(vehicleService, 'listSettings').mockReturnValue(
+        new Promise<AppSettingRow[]>((resolve) => {
+          resolveUserClearSettings = resolve;
+        })
+      );
+
+      const qcClear = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await act(async () => {
+        root.render(
+          React.createElement(
+            QueryClientProvider,
+            { client: qcClear },
+            React.createElement(
+              MemoryRouter,
+              { key: 'reg-user-clear', initialEntries: ['/print/vehicles'] },
+              React.createElement(PrintVehiclesRegistryPage)
+            )
+          )
+        );
+      });
+
+      await openOptionsPanel();
+      const inputs3 = container.querySelectorAll<HTMLInputElement>('input[type="text"]');
+      await setInputValue(inputs3[1], '');
+      expect(inputs3[1].value).toBe('');
+
+      await act(async () => {
+        resolveUserClearSettings([makeSetting('report_header_sub', 'สำนักงานตรวจและบังคับการ')]);
+        await new Promise((r) => setTimeout(r, 30));
+      });
+      // Must NOT resurrect cleared value
+      expect(inputs3[1].value).toBe('');
+    });
   });
 });

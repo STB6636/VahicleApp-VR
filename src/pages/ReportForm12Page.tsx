@@ -14,6 +14,7 @@ import {
 import { useUiStore } from '@/stores/useUiStore';
 import { openForm12PrintTab } from '@/features/vehicle-print/vehiclePrintNavigation';
 import {
+  buildForm12HeaderOrgText,
   buildForm12RowData,
   formatForm12PriceText,
 } from '@/features/vehicle-print/form12CanvasRenderer';
@@ -166,19 +167,22 @@ export function ReportForm12Page() {
     [filteredVehicles]
   );
 
-  const headerOrgText = useMemo(() => {
-    const baseOrg = settings.reportHeaderOrg?.trim() || 'สำนักเทศกิจ';
-    if (selectedDept?.name_th) {
-      return `${baseOrg} · ${selectedDept.name_th}`;
-    }
-    if (isLv3Locked && adminScope?.org_unit_name) {
-      return `${baseOrg} · ${adminScope.org_unit_name}`;
-    }
-    if (isLv2Locked && adminScope?.org_unit_name && adminScope.org_unit_name !== baseOrg) {
-      return `${baseOrg} · ${adminScope.org_unit_name}`;
-    }
-    return baseOrg;
-  }, [settings.reportHeaderOrg, selectedDept?.name_th, isLv2Locked, isLv3Locked, adminScope?.org_unit_name]);
+  const headerOrgText = useMemo(
+    () =>
+      buildForm12HeaderOrgText({
+        departmentName:
+          selectedDept?.name_th || (isLv3Locked ? adminScope?.org_unit_name : undefined),
+        reportHeaderSub: settings.reportHeaderSub,
+        reportHeaderOrg: settings.reportHeaderOrg,
+      }),
+    [
+      selectedDept?.name_th,
+      isLv3Locked,
+      adminScope?.org_unit_name,
+      settings.reportHeaderSub,
+      settings.reportHeaderOrg,
+    ]
+  );
 
   const previewRows = useMemo(
     () => filteredVehicles.map((v, idx) => buildForm12RowData(v, idx + 1, useThaiNumerals)),

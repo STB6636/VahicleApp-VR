@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { vehicleService, VEHICLE_TYPE_CODE_REGEX } from '@/services/vehicleService';
 import { portalDirectoryService } from '@/services/portalDirectoryService';
 import { QUERY_KEYS } from '@/lib/queryClient';
+import { dedupeSuggestions, normalizeSuggestionText } from '@/lib/suggestionUtils';
 import { ResponsiveModal } from '@/components/common/ResponsiveModal';
+import { SuggestionCombobox } from '@/components/common/SuggestionCombobox';
 import { useUiStore } from '@/stores/useUiStore';
 import { confirmDialog } from '@/stores/useConfirmStore';
 import type { AssetCategory, VehicleTypeRow, VehicleTypeUpsertInput } from '@/types/vehicle.types';
@@ -109,8 +111,17 @@ export function SettingsVehicleTypesTab() {
     staleTime: 10 * 60_000,
   });
 
-  const positionSuggestions = Array.from(
-    new Set(['พนักงานขับรถยนต์', 'นายท้ายเรือ', 'ช่างเครื่องเรือ', ...positionNames])
+  const positionSuggestions = useMemo(
+    () =>
+      dedupeSuggestions(
+        ['พนักงานขับรถยนต์', 'นายท้ายเรือ', 'ช่างเครื่องเรือ', ...positionNames],
+        {
+          mode: 'thai',
+          locale: 'th',
+          priorityItems: ['พนักงานขับรถยนต์', 'นายท้ายเรือ', 'ช่างเครื่องเรือ'],
+        }
+      ),
+    [positionNames]
   );
 
   const activeCount = types.filter((t) => t.is_active).length;
@@ -566,12 +577,6 @@ export function SettingsVehicleTypesTab() {
         </div>
       </section>
 
-      <datalist id="vtype-caretaker-pos-options">
-        {positionSuggestions.map((pos) => (
-          <option key={pos} value={pos} />
-        ))}
-      </datalist>
-
       {/* Single Add/Edit Modal */}
       <ResponsiveModal
         open={editModalOpen}
@@ -650,15 +655,24 @@ export function SettingsVehicleTypesTab() {
             </div>
             <div>
               <label className="bma-label">ตำแหน่งผู้ดูแลเริ่มต้น (Smart Caretaker)</label>
-              <input
-                type="text"
-                list="vtype-caretaker-pos-options"
+              <SuggestionCombobox
                 value={formState.default_caretaker_position || ''}
-                onChange={(e) =>
-                  setFormState((p) => ({ ...p, default_caretaker_position: e.target.value }))
+                onChange={(val) =>
+                  setFormState((p) => ({ ...p, default_caretaker_position: val }))
                 }
+                onBlur={() =>
+                  setFormState((p) => ({
+                    ...p,
+                    default_caretaker_position: normalizeSuggestionText(
+                      p.default_caretaker_position,
+                      'thai'
+                    ),
+                  }))
+                }
+                suggestions={positionSuggestions}
+                normalizeMode="thai"
                 placeholder="เช่น พนักงานขับรถยนต์, นายท้ายเรือ"
-                className="bma-input"
+                ariaLabel="ตำแหน่งผู้ดูแลเริ่มต้น"
               />
             </div>
           </div>
@@ -807,19 +821,36 @@ export function SettingsVehicleTypesTab() {
                 <option value="VESSEL">เรือราชการ</option>
                 <option value="OTHER">อื่นๆ (เช่น เสาผูกเรือ)</option>
               </select>
-              <input
-                type="text"
-                list="vtype-caretaker-pos-options"
+              <SuggestionCombobox
                 value={row.default_caretaker_position}
-                onChange={(e) =>
+                onChange={(val) =>
                   setBatchRows((prev) =>
                     prev.map((r, i) =>
-                      i === idx ? { ...r, default_caretaker_position: e.target.value } : r
+                      i === idx ? { ...r, default_caretaker_position: val } : r
                     )
                   )
                 }
+                onBlur={() =>
+                  setBatchRows((prev) =>
+                    prev.map((r, i) =>
+                      i === idx
+                        ? {
+                            ...r,
+                            default_caretaker_position: normalizeSuggestionText(
+                              r.default_caretaker_position,
+                              'thai'
+                            ),
+                          }
+                        : r
+                    )
+                  )
+                }
+                suggestions={positionSuggestions}
+                normalizeMode="thai"
                 placeholder="ตำแหน่งผู้ดูแล"
-                className="bma-input sm:col-span-3 text-xs"
+                className="sm:col-span-3"
+                inputClassName="text-xs"
+                ariaLabel={`ตำแหน่งผู้ดูแลแถวที่ ${idx + 1}`}
               />
               <button
                 type="button"

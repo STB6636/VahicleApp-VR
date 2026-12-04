@@ -59,9 +59,9 @@ export function MaintenanceForm6Modal({
   const vehicleName = vehicle ? resolveVehicleDisplayName(vehicle) : '-';
   const vehiclePlate = vehicle ? resolveVehicleDisplayPlate(vehicle) : '-';
   const orgSummary = vehicle
-    ? [vehicle.office_name, vehicle.department_name, vehicle.division_name]
-        .filter(Boolean)
-        .join(' · ')
+    ? Array.from(
+        new Set([vehicle.office_name?.trim(), vehicle.department_name?.trim()].filter(Boolean))
+      ).join(' · ')
     : '';
 
   const handlePrintForm6 = () => {

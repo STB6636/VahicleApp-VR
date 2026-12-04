@@ -364,9 +364,7 @@ function buildRowCells(v: VehicleEnrichedRow, seq: number, useThaiNumerals: bool
   if (v.caretaker_name) {
     caretakerLines.push(posLevel ? `${v.caretaker_name} (${posLevel})` : v.caretaker_name);
   }
-  const orgText = [v.department_name || v.office_name, v.division_name]
-    .filter(Boolean)
-    .join(' · ');
+  const orgText = v.department_name?.trim() || v.office_name?.trim() || '';
   if (orgText) caretakerLines.push(orgText);
 
   return [

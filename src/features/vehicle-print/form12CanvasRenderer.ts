@@ -153,14 +153,9 @@ export function formatForm12Plate(
 }
 
 export function formatForm12Org(
-  v: Partial<Pick<VehicleEnrichedRow, 'office_name' | 'department_name' | 'division_name'>>
+  v: Partial<Pick<VehicleEnrichedRow, 'office_name' | 'department_name'>>
 ): string {
-  const primaryOrg = v.department_name?.trim() || v.office_name?.trim() || '';
-  const division = v.division_name?.trim() || '';
-  const lines: string[] = [];
-  if (primaryOrg) lines.push(primaryOrg);
-  if (division && division !== primaryOrg) lines.push(division);
-  return lines.join('\n') || '-';
+  return v.department_name?.trim() || v.office_name?.trim() || '-';
 }
 
 export function buildForm12RowData(

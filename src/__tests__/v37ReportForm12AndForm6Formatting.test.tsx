@@ -230,7 +230,7 @@ describe('Vehicle App v3.7 — Form 1 , 2 Shared Formatters', () => {
       '- รุ่น/แบบ Hilux Revo\n- ปีที่จดทะเบียน ๒๕๖๖\n- ความจุกระบอกสูบ ๒,๔๐๐ cc'
     );
     expect(rowThai.plateText).toBe('๑กข ๘๘๘๘\nกรุงเทพมหานคร');
-    expect(rowThai.orgText).toBe('ส่วนตรวจและบังคับการ ๑\nกลุ่มงานกิจการพิเศษ');
+    expect(rowThai.orgText).toBe('ส่วนตรวจและบังคับการ ๑');
 
     const rowArabic = buildForm12RowData(makeVehicle(), 1, false);
     expect(rowArabic.seq).toBe('1');
@@ -287,49 +287,44 @@ describe('Vehicle App v3.7 — Form 1 , 2 Shared Formatters', () => {
     expect(formatForm12Plate({})).toBe('-');
   });
 
-  it('formatForm12Org formats Lv3 only, Lv3+Lv4, Lv2 fallback, and deduplicates identical names', () => {
+  it('formatForm12Org formats Lv3 department_name and falls back to Lv2 office_name', () => {
     // Lv3 only
     expect(
       formatForm12Org({
         office_name: 'สำนักเทศกิจ',
         department_name: 'ส่วนตรวจและบังคับการ 1',
-        division_name: null,
       })
     ).toBe('ส่วนตรวจและบังคับการ 1');
 
-    // Lv3 + Lv4
+    // Lv3 takes precedence over Lv2
     expect(
       formatForm12Org({
-        office_name: 'สำนักเทศกิจ',
-        department_name: 'ส่วนตรวจและบังคับการ 1',
-        division_name: 'กลุ่มงานกิจการพิเศษ',
+        office_name: 'สำนักงานตรวจและบังคับการ',
+        department_name: 'ฝ่ายบริหารงานทั่วไป',
       })
-    ).toBe('ส่วนตรวจและบังคับการ 1\nกลุ่มงานกิจการพิเศษ');
+    ).toBe('ฝ่ายบริหารงานทั่วไป');
 
     // Lv2 fallback when Lv3 is empty
     expect(
       formatForm12Org({
         office_name: 'สำนักเทศกิจ',
         department_name: '',
-        division_name: null,
       })
     ).toBe('สำนักเทศกิจ');
 
-    // Deduplicate identical Lv3 & Lv4
+    // Lv2 fallback when Lv3 is null
     expect(
       formatForm12Org({
-        office_name: 'สำนักเทศกิจ',
-        department_name: 'ฝ่ายบริหารงานทั่วไป',
-        division_name: 'ฝ่ายบริหารงานทั่วไป',
+        office_name: 'สำนักงานอำนวยการ',
+        department_name: null,
       })
-    ).toBe('ฝ่ายบริหารงานทั่วไป');
+    ).toBe('สำนักงานอำนวยการ');
 
     // Empty returns '-'
     expect(
       formatForm12Org({
         office_name: null,
         department_name: null,
-        division_name: null,
       })
     ).toBe('-');
   });
@@ -515,7 +510,7 @@ describe('Vehicle App v3.7 — DOM Verification for Form 6 Modal & ReportForm12P
     expect(tds[2].textContent).toContain('- ปีที่จดทะเบียน ๒๕๖๖');
     expect(tds[2].textContent).toContain('- ความจุกระบอกสูบ ๒,๔๐๐ cc');
     expect(tds[3].textContent).toBe('๑กข ๘๘๘๘\nกรุงเทพมหานคร');
-    expect(tds[4].textContent).toBe('ส่วนตรวจและบังคับการ ๑\nกลุ่มงานกิจการพิเศษ');
+    expect(tds[4].textContent).toBe('ส่วนตรวจและบังคับการ ๑');
   });
 
   it('VehicleShell renders "แบบ 1 , 2" in sidebar and header metadata for /reports/form-1-2 and /reports', async () => {
@@ -689,7 +684,7 @@ describe('Vehicle App v3.7 — Edge Cases & Canvas Draw-Call Verification', () =
       expect(drawnTexts).toContain('๑กข ๘๘๘๘');
       expect(drawnTexts).toContain('กรุงเทพมหานคร');
       expect(drawnTexts).toContain('ส่วนตรวจและบังคับการ ๑');
-      expect(drawnTexts).toContain('กลุ่มงานกิจการพิเศษ');
+      expect(drawnTexts).not.toContain('กลุ่มงานกิจการพิเศษ');
 
       drawnTexts.length = 0;
 

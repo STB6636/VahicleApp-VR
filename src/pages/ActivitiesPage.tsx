@@ -92,7 +92,6 @@ export function ActivitiesPage() {
           ? adminScope.parent_office_id || ''
           : '',
     departmentId: adminScope?.scope_level_no === 3 ? adminScope.org_unit_id : '',
-    divisionId: '',
   }));
   const [selectedActivityTypes, setSelectedActivityTypes] = useState<ActivityTypeCode[]>([]);
   const [pageSize, setPageSize] = useState<number>(10);
@@ -157,7 +156,6 @@ export function ActivitiesPage() {
     sortOrder,
     orgFilter.officeId,
     orgFilter.departmentId,
-    orgFilter.divisionId,
     selectedActivityTypes,
     pageSize,
   ]);
@@ -169,7 +167,6 @@ export function ActivitiesPage() {
       const v = vehicleMap.get(act.vehicle_id);
       if (orgFilter.officeId && v?.office_id !== orgFilter.officeId) return false;
       if (orgFilter.departmentId && v?.department_id !== orgFilter.departmentId) return false;
-      if (orgFilter.divisionId && v?.division_id !== orgFilter.divisionId) return false;
       if (!q) return true;
 
       const hay = [
@@ -190,7 +187,6 @@ export function ActivitiesPage() {
         v?.vehicle_type_name,
         v?.office_name,
         v?.department_name,
-        v?.division_name,
       ]
         .filter(Boolean)
         .join(' ')
@@ -264,12 +260,12 @@ export function ActivitiesPage() {
     const isLv2Locked = Boolean(adminScope?.scope_level_no === 2);
     const isLv3Locked = Boolean(adminScope?.scope_level_no === 3);
     if (!isLv2Locked && !isLv3Locked) {
-      return Boolean(orgFilter.officeId || orgFilter.departmentId || orgFilter.divisionId);
+      return Boolean(orgFilter.officeId || orgFilter.departmentId);
     }
     if (isLv2Locked) {
-      return Boolean(orgFilter.departmentId || orgFilter.divisionId);
+      return Boolean(orgFilter.departmentId);
     }
-    return Boolean(orgFilter.divisionId);
+    return false;
   }, [adminScope, orgFilter]);
 
   const hasActiveFilters = Boolean(
@@ -285,15 +281,14 @@ export function ActivitiesPage() {
     setSortOrder('newest');
     setPage(1);
     if (adminScope?.scope_level_no === 2) {
-      setOrgFilter({ officeId: adminScope.org_unit_id, departmentId: '', divisionId: '' });
+      setOrgFilter({ officeId: adminScope.org_unit_id, departmentId: '' });
     } else if (adminScope?.scope_level_no === 3) {
       setOrgFilter((prev) => ({
         officeId: prev.officeId,
         departmentId: adminScope.org_unit_id,
-        divisionId: '',
       }));
     } else {
-      setOrgFilter({ officeId: '', departmentId: '', divisionId: '' });
+      setOrgFilter({ officeId: '', departmentId: '' });
     }
   };
 
@@ -426,7 +421,7 @@ export function ActivitiesPage() {
             </div>
           </div>
 
-          {/* Cascading OrgHierarchyFilter (Lv2 -> Lv3 -> Lv4) */}
+          {/* Cascading OrgHierarchyFilter (Lv2 -> Lv3) */}
           <OrgHierarchyFilter
             orgUnits={orgUnits}
             value={orgFilter}

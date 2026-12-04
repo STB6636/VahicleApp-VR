@@ -69,13 +69,7 @@ function buildProfileTitle(vehicle: VehicleEnrichedRow): string {
 }
 
 function buildProfileSubtitle(vehicle: VehicleEnrichedRow): string {
-  const dept = vehicle.department_name?.trim() || '';
-  const div = vehicle.division_name?.trim() || '';
-  const office = vehicle.office_name?.trim() || '';
-
-  const orgParts = Array.from(new Set([dept, div].filter(Boolean)));
-  const orgText = orgParts.length > 0 ? orgParts.join(' / ') : office;
-
+  const orgText = formatConsolidatedOrg(vehicle, ' · ', '');
   const caretaker = vehicle.caretaker_name?.trim() || '';
   return [caretaker, orgText].filter(Boolean).join(' · ');
 }

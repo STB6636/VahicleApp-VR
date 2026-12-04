@@ -3,6 +3,7 @@ import { createPortalClient } from '@/lib/portalClient';
 import { PortalApiError } from '@/lib/portal-sso-sdk';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { SESSION_REVOKED_MESSAGE } from '@/services/ssoAuthService';
+import { normalizeSuggestionText } from '@/lib/suggestionUtils';
 import type {
   PortalOrgUnitLevelRow,
   PortalOrgUnitRow,
@@ -163,7 +164,8 @@ export const portalDirectoryService = {
         };
         const names = (res?.positions ?? [])
           .filter((p) => p?.name_th && p.is_active !== false)
-          .map((p) => String(p.name_th).trim());
+          .map((p) => normalizeSuggestionText(p.name_th, 'thai'))
+          .filter(Boolean);
         return Array.from(new Set(names)).sort((a, b) => a.localeCompare(b, 'th'));
       }, []);
     } catch {

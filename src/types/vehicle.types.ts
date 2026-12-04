@@ -133,8 +133,8 @@ export interface VehicleEnrichedRow {
   office_name: string | null;
   department_id: string | null;
   department_name: string | null;
-  division_id: string | null;
-  division_name: string | null;
+  division_id?: string | null;
+  division_name?: string | null;
   caretaker_personnel_id: string | null;
   caretaker_name: string | null;
   caretaker_position_display: string | null;
@@ -176,7 +176,7 @@ export interface VehicleUpsertInput {
   current_expiry_date: string;
   office_id: string | null;
   department_id: string | null;
-  division_id: string | null;
+  division_id?: string | null;
   caretaker_personnel_id: string | null;
   status_code: VehicleStatusCode;
   is_under_maintenance: boolean;

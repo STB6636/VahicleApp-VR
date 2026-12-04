@@ -26,8 +26,11 @@ export function filterCaretakerCandidates(
 ): PortalPersonnelDirectoryRow[] {
   const { personnel, officeId, departmentId, defaultPosition, showAllInOrg } = params;
   const targetPos = (defaultPosition || '').trim();
+  const seenIds = new Set<string>();
 
   return personnel.filter((p) => {
+    if (seenIds.has(p.id)) return false;
+    seenIds.add(p.id);
     if (p.allows_account_provision === false) return false;
 
     if (departmentId) {
@@ -218,6 +221,7 @@ export function SmartCaretakerCombobox({
         <input
           type="text"
           role="combobox"
+          autoComplete="off"
           aria-expanded={open}
           aria-autocomplete="list"
           disabled={disabled}

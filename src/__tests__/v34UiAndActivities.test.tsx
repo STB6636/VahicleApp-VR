@@ -83,18 +83,16 @@ describe('Vehicle App v3.4 — Consolidated Org, Giant Swing Loading, Glass Ligh
     vi.restoreAllMocks();
   });
 
-  it('formatConsolidatedOrg formats [division + department + office], omits missing division, and deduplicates', () => {
+  it('formatConsolidatedOrg formats [department + office] (Lv3 + Lv2 only) and deduplicates', () => {
     expect(
       formatConsolidatedOrg({
-        division_name: 'กลุ่มงานกิจการพิเศษ',
         department_name: 'ส่วนตรวจและบังคับการ 1',
         office_name: 'สำนักงานตรวจและบังคับการ',
       })
-    ).toBe('กลุ่มงานกิจการพิเศษ · ส่วนตรวจและบังคับการ 1 · สำนักงานตรวจและบังคับการ');
+    ).toBe('ส่วนตรวจและบังคับการ 1 · สำนักงานตรวจและบังคับการ');
 
     expect(
       formatConsolidatedOrg({
-        division_name: null,
         department_name: 'ฝ่ายบริหารงานทั่วไป',
         office_name: 'สำนักงานตรวจและบังคับการ',
       })
@@ -102,7 +100,6 @@ describe('Vehicle App v3.4 — Consolidated Org, Giant Swing Loading, Glass Ligh
 
     expect(
       formatConsolidatedOrg({
-        division_name: '   ',
         department_name: 'สำนักงานตรวจและบังคับการ',
         office_name: 'สำนักงานตรวจและบังคับการ',
       })
@@ -211,7 +208,8 @@ describe('Vehicle App v3.4 — Consolidated Org, Giant Swing Loading, Glass Ligh
     expect(html).not.toContain('VH9999');
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
-    expect(html).toContain('กลุ่มงานกิจการพิเศษ · ส่วนตรวจและบังคับการ 1 · สำนักงานตรวจและบังคับการ');
+    expect(html).toContain('ส่วนตรวจและบังคับการ 1 · สำนักงานตรวจและบังคับการ');
+    expect(html).not.toContain('กลุ่มงานกิจการพิเศษ');
     expect(html).toContain('1,500.00');
   });
 });

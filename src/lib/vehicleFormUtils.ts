@@ -151,14 +151,13 @@ export function formatVehicleEditModalTitle(v: VehicleEditModalTitleInput): stri
 }
 
 export interface ConsolidatedOrgInput {
-  division_name?: string | null;
   department_name?: string | null;
   office_name?: string | null;
 }
 
 /**
  * Formats an organization path in canonical bottom-up order:
- * `[division_name, department_name, office_name]` (กลุ่มงาน [ถ้ามี] + ส่วน/ฝ่าย + สำนักงาน/กอง).
+ * `[department_name, office_name]` (ส่วน/ฝ่าย + สำนักงาน/กอง).
  * Trims empty values, deduplicates identical segments while preserving order,
  * and returns `fallback` (`'-'`) when all segments are empty.
  */
@@ -167,7 +166,7 @@ export function formatConsolidatedOrg(
   separator = ' · ',
   fallback = '-'
 ): string {
-  const rawSegments = [v?.division_name, v?.department_name, v?.office_name];
+  const rawSegments = [v?.department_name, v?.office_name];
   const seen = new Set<string>();
   const cleaned: string[] = [];
 

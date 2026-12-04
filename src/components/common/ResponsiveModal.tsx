@@ -53,6 +53,7 @@ export function ResponsiveModal({
     document.body.classList.add('bma-modal-open');
 
     const handleKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       if (e.key !== 'Escape') return;
       if (preventBackdropClose) return;
       const topId = openModalStack[openModalStack.length - 1];

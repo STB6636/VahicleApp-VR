@@ -23,7 +23,8 @@ import {
 import { resolveVehicleAssetCategory, resolveVehicleOrgLabel } from '@/lib/reportUtils';
 import { exportVehicleReportToExcel } from '@/lib/excelExport';
 import { formatThaiDate, getTodayBeFileTag, getTodayIsoBangkok } from '@/lib/thaiDate';
-import { formatAssetCodeDisplay, normalizeEnglishUpper } from '@/lib/vehicleFormUtils';
+import { formatAssetCodeDisplay } from '@/lib/vehicleFormUtils';
+import { buildModelsByBrand, dedupeSuggestions } from '@/lib/suggestionUtils';
 import {
   formatCaretakerPositionLevel,
   formatVehicleCaretakerPositionLevel,
@@ -287,7 +288,6 @@ export function VehiclesPage() {
           ? adminScope.parent_office_id || ''
           : '',
     departmentId: adminScope?.scope_level_no === 3 ? adminScope.org_unit_id : '',
-    divisionId: '',
   }));
   const [selectedTypeCodes, setSelectedTypeCodes] = useState<string[]>([]);
   const [selectedStatusCodes, setSelectedStatusCodes] = useState<VehicleStatusCode[]>(() =>
@@ -365,33 +365,24 @@ export function VehiclesPage() {
 
   const existingProvinces = useMemo(
     () =>
-      Array.from(
-        new Set(vehicles.map((v) => v.province).filter((p): p is string => Boolean(p)))
-      ).sort(),
+      dedupeSuggestions(
+        vehicles.map((v) => v.province),
+        { mode: 'thai', locale: 'th' }
+      ),
     [vehicles]
   );
 
   const existingBrands = useMemo(
     () =>
-      Array.from(
-        new Set(
-          vehicles
-            .map((v) => normalizeEnglishUpper(v.brand || ''))
-            .filter((b): b is string => Boolean(b))
-        )
-      ).sort((a, b) => a.localeCompare(b)),
+      dedupeSuggestions(
+        vehicles.map((v) => v.brand),
+        { mode: 'english-upper', locale: 'en' }
+      ),
     [vehicles]
   );
 
-  const existingModels = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          vehicles
-            .map((v) => normalizeEnglishUpper(v.model || ''))
-            .filter((m): m is string => Boolean(m))
-        )
-      ).sort((a, b) => a.localeCompare(b)),
+  const { modelsByBrand, allModels: existingModels } = useMemo(
+    () => buildModelsByBrand(vehicles),
     [vehicles]
   );
 
@@ -401,7 +392,6 @@ export function VehiclesPage() {
     return vehicles.filter((v) => {
       if (orgFilter.officeId && v.office_id !== orgFilter.officeId) return false;
       if (orgFilter.departmentId && v.department_id !== orgFilter.departmentId) return false;
-      if (orgFilter.divisionId && v.division_id !== orgFilter.divisionId) return false;
       if (usageTypeFilter !== 'ALL') {
         if (resolveVehicleAssetCategory(v) !== 'CAR') return false;
         const vUsage: VehicleUsageType = v.vehicle_usage_type || 'CENTRAL';
@@ -426,7 +416,6 @@ export function VehiclesPage() {
         v.caretaker_name,
         v.office_name,
         v.department_name,
-        v.division_name,
       ]
         .filter(Boolean)
         .join(' ')
@@ -651,12 +640,12 @@ export function VehiclesPage() {
     const isLv2Locked = Boolean(adminScope?.scope_level_no === 2);
     const isLv3Locked = Boolean(adminScope?.scope_level_no === 3);
     if (!isLv2Locked && !isLv3Locked) {
-      return Boolean(orgFilter.officeId || orgFilter.departmentId || orgFilter.divisionId);
+      return Boolean(orgFilter.officeId || orgFilter.departmentId);
     }
     if (isLv2Locked) {
-      return Boolean(orgFilter.departmentId || orgFilter.divisionId);
+      return Boolean(orgFilter.departmentId);
     }
-    return Boolean(orgFilter.divisionId);
+    return false;
   }, [adminScope, orgFilter]);
 
   const hasActiveFilters = Boolean(
@@ -673,15 +662,14 @@ export function VehiclesPage() {
     setUsageTypeFilter('ALL');
     handleStatusChipsChange([]);
     if (adminScope?.scope_level_no === 2) {
-      setOrgFilter({ officeId: adminScope.org_unit_id, departmentId: '', divisionId: '' });
+      setOrgFilter({ officeId: adminScope.org_unit_id, departmentId: '' });
     } else if (adminScope?.scope_level_no === 3) {
       setOrgFilter((prev) => ({
         officeId: prev.officeId,
         departmentId: adminScope.org_unit_id,
-        divisionId: '',
       }));
     } else {
-      setOrgFilter({ officeId: '', departmentId: '', divisionId: '' });
+      setOrgFilter({ officeId: '', departmentId: '' });
     }
   };
 
@@ -993,7 +981,7 @@ export function VehiclesPage() {
             </div>
           </div>
 
-          {/* Cascading OrgHierarchyFilter (Lv2 -> Lv3 -> Lv4) */}
+          {/* Cascading OrgHierarchyFilter (Lv2 -> Lv3) */}
           <OrgHierarchyFilter
             orgUnits={orgUnits}
             value={orgFilter}
@@ -1218,11 +1206,6 @@ export function VehiclesPage() {
                                           </span>
                                         )
                                       )}
-                                      {v.division_name && (
-                                        <span className="text-slate-400">
-                                          · {v.division_name}
-                                        </span>
-                                      )}
                                     </div>
                                   </td>
                                   <td className="p-3">
@@ -1340,6 +1323,7 @@ export function VehiclesPage() {
         existingProvinces={existingProvinces}
         existingBrands={existingBrands}
         existingModels={existingModels}
+        modelsByBrand={modelsByBrand}
       />
 
       <VehicleDetailModal

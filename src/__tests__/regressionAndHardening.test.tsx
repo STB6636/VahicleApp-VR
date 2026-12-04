@@ -287,7 +287,7 @@ describe('Regression Suite: Interactive Modals, Async Org Selects, Terminal Lock
     container.remove();
   }
 
-  it('preserves office_id/department_id/division_id when orgUnits loads asynchronously in VehicleFormModal & locks DISPOSED for FLEET_ADMIN', async () => {
+  it('preserves office_id/department_id (no Lv4 division_id) when orgUnits loads asynchronously in VehicleFormModal, uses SuggestionCombobox without datalist, & locks DISPOSED for FLEET_ADMIN', async () => {
     let resolveOrgs!: (rows: PortalOrgUnitRow[]) => void;
     vi.spyOn(portalDirectoryService, 'listOrgUnits').mockImplementation(
       () => new Promise<PortalOrgUnitRow[]>((resolve) => {
@@ -336,6 +336,18 @@ describe('Regression Suite: Interactive Modals, Async Org Selects, Terminal Lock
     });
     await flushPromises();
 
+    // Province / brand / model now use SuggestionCombobox (no native <datalist>)
+    expect(document.querySelectorAll('datalist').length).toBe(0);
+    expect(
+      document.querySelector<HTMLInputElement>('input[role="combobox"][autocomplete="off"][aria-label="จังหวัด"]')
+    ).not.toBeNull();
+    expect(
+      document.querySelector<HTMLInputElement>('input[role="combobox"][autocomplete="off"][aria-label="ยี่ห้อ (Brand)"]')
+    ).not.toBeNull();
+    expect(
+      document.querySelector<HTMLInputElement>('input[role="combobox"][autocomplete="off"][aria-label="รุ่น (Model)"]')
+    ).not.toBeNull();
+
     const officeSelect = document.querySelector<HTMLSelectElement>('select[aria-label="สำนักงาน (Lv2)"]');
     const deptSelect = document.querySelector<HTMLSelectElement>('select[aria-label="ฝ่าย / ส่วน (Lv3)"]');
     const divSelect = document.querySelector<HTMLSelectElement>('select[aria-label="กลุ่มงาน (Lv4 - ถ้ามี)"]');
@@ -343,7 +355,7 @@ describe('Regression Suite: Interactive Modals, Async Org Selects, Terminal Lock
 
     expect(officeSelect?.value).toBe('off-1');
     expect(deptSelect?.value).toBe('dept-1');
-    expect(divSelect?.value).toBe('div-1');
+    expect(divSelect).toBeNull();
 
     // FLEET_ADMIN should only see scoped org (off-1 / dept-1), not off-2 / dept-2
     expect(Array.from(officeSelect?.options ?? []).map((o) => o.value)).not.toContain('off-2');

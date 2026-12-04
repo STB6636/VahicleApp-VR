@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabaseClient';
+import { normalizeSuggestionText } from '@/lib/suggestionUtils';
 import { isValidAssetCode, resolveVehiclePhotoUrls, stripAssetCodeDigits } from '@/lib/vehicleFormUtils';
 import { useAuthStore } from '@/stores/useAuthStore';
 import type {
@@ -242,7 +243,8 @@ export const vehicleService = {
       name_th: normalizedName,
       is_vessel: isVessel,
       asset_category: assetCategory,
-      default_caretaker_position: input.default_caretaker_position?.trim() || null,
+      default_caretaker_position:
+        normalizeSuggestionText(input.default_caretaker_position, 'thai') || null,
       icon_name: input.icon_name?.trim() || defaultIconForCategory(assetCategory),
       ...(input.sort_order != null ? { sort_order: input.sort_order } : {}),
       ...(input.is_active != null ? { is_active: input.is_active } : {}),
@@ -337,7 +339,8 @@ export const vehicleService = {
         name_th: item.name_th.trim(),
         is_vessel: assetCategory === 'VESSEL',
         asset_category: assetCategory,
-        default_caretaker_position: item.default_caretaker_position?.trim() || null,
+        default_caretaker_position:
+          normalizeSuggestionText(item.default_caretaker_position, 'thai') || null,
         icon_name: item.icon_name?.trim() || defaultIconForCategory(assetCategory),
         sort_order: nextOrder++,
         is_active: true,
@@ -426,10 +429,12 @@ export const vehicleService = {
       photo_urls: input.photo_urls,
       photo_url: input.photo_url,
     }) ?? { photo_urls: [], photo_url: null };
+    const { division_id: _omittedDivisionId, ...vehicleFields } = input;
+    void _omittedDivisionId;
     const { data, error } = await supabase
       .from('vehicles')
       .insert({
-        ...input,
+        ...vehicleFields,
         vehicle_usage_type: usageType,
         asset_code: normalizedAssetCode,
         photo_url: normalizedPhotos.photo_url,
@@ -459,8 +464,10 @@ export const vehicleService = {
   ): Promise<{ id: string; vehicle_code: string }> {
     const { userId } = getCurrentActor();
     const usageType = input.vehicle_usage_type === 'POSITION' ? 'POSITION' : 'CENTRAL';
+    const { division_id: _omittedDivisionId, ...vehicleFields } = input;
+    void _omittedDivisionId;
     const updatePayload: Record<string, unknown> = {
-      ...input,
+      ...vehicleFields,
       vehicle_usage_type: usageType,
       updated_by: userId,
     };

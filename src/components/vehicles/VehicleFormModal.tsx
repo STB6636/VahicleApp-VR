@@ -10,6 +10,7 @@ import {
   focusInvalidThaiDateInput,
 } from '@/components/common/ThaiDatePicker';
 import { SmartCaretakerCombobox } from '@/components/common/SmartCaretakerCombobox';
+import { SuggestionCombobox } from '@/components/common/SuggestionCombobox';
 import { VehicleStatusBadge } from '@/components/common/VehicleStatusBadge';
 import {
   getDrivePhotoDisplayUrl,
@@ -36,6 +37,7 @@ import {
   compressVehicleImage,
   validateVehicleImageFile,
 } from '@/lib/imageCompressor';
+import { dedupeSuggestions, normalizeSuggestionText } from '@/lib/suggestionUtils';
 import {
   containsThaiText,
   formatAssetCodeDisplay,
@@ -166,7 +168,6 @@ const vehicleFormSchema = z.object({
   current_expiry_date: z.string().min(1, 'กรุณาระบุวันสิ้นอายุล่าสุด'),
   office_id: z.string().optional(),
   department_id: z.string().optional(),
-  division_id: z.string().optional(),
   caretaker_personnel_id: z.string().nullable().optional(),
   status_code: z.enum(['NORMAL', 'MAINTENANCE', 'DECOMMISSIONED', 'DISPOSED']),
   remarks: z.string().optional(),
@@ -194,7 +195,6 @@ const FIELD_TO_TAB: Record<keyof VehicleFormValues, VehicleFormTab> = {
   acquisition_date: 'specs',
   office_id: 'org_status',
   department_id: 'org_status',
-  division_id: 'org_status',
   caretaker_personnel_id: 'org_status',
   status_code: 'org_status',
   disposal_date: 'org_status',
@@ -209,6 +209,7 @@ export interface VehicleFormModalProps {
   existingProvinces: string[];
   existingBrands?: string[];
   existingModels?: string[];
+  modelsByBrand?: Record<string, string[]>;
 }
 
 export function VehicleFormModal({
@@ -219,6 +220,7 @@ export function VehicleFormModal({
   existingProvinces,
   existingBrands = [],
   existingModels = [],
+  modelsByBrand,
 }: VehicleFormModalProps) {
   const qc = useQueryClient();
   const showToast = useUiStore((s) => s.showToast);
@@ -304,13 +306,46 @@ export function VehicleFormModal({
   });
 
   const watchedTypeId = watch('vehicle_type_id');
+  const watchedBrand = watch('brand');
   const watchedOfficeId = watch('office_id');
   const watchedDeptId = watch('department_id');
   const watchedStatus = watch('status_code');
   const watchedExpiry = watch('current_expiry_date');
   const watchedAssetCode = watch('asset_code');
 
-  // Scoped Org Units hierarchy (Lv2 สำนักงาน/กอง -> Lv3 ส่วน/ฝ่าย -> Lv4 กลุ่มงาน)
+  const provinceSuggestions = useMemo(
+    () =>
+      dedupeSuggestions(
+        [
+          settings.defaultProvince,
+          'กรุงเทพมหานคร',
+          'นนทบุรี',
+          'ปทุมธานี',
+          'สมุทรปราการ',
+          ...existingProvinces,
+        ],
+        {
+          mode: 'thai',
+          locale: 'th',
+          priorityItems: [settings.defaultProvince],
+        }
+      ),
+    [settings.defaultProvince, existingProvinces]
+  );
+
+  const brandSuggestions = useMemo(
+    () => dedupeSuggestions(existingBrands, { mode: 'english-upper', locale: 'en' }),
+    [existingBrands]
+  );
+
+  const modelSuggestions = useMemo(() => {
+    const normalizedBrandKey = normalizeEnglishUpper(watchedBrand || '');
+    const scopedModels = normalizedBrandKey ? modelsByBrand?.[normalizedBrandKey] : undefined;
+    const source = scopedModels && scopedModels.length > 0 ? scopedModels : existingModels;
+    return dedupeSuggestions(source, { mode: 'english-upper', locale: 'en' });
+  }, [watchedBrand, modelsByBrand, existingModels]);
+
+  // Scoped Org Units hierarchy (Lv2 สำนักงาน/กอง -> Lv3 ส่วน/ฝ่าย)
   const isUnassignedAdmin = Boolean(!isSuper && user?.role === 'ADMIN' && !user.admin_scope);
 
   const scopedDeptId = useMemo(() => {
@@ -411,7 +446,6 @@ export function VehicleFormModal({
         current_expiry_date: editingVehicle.current_expiry_date || '',
         office_id: editingVehicle.office_id || '',
         department_id: editingVehicle.department_id || '',
-        division_id: editingVehicle.division_id || '',
         caretaker_personnel_id: editingVehicle.caretaker_personnel_id || null,
         status_code: toBaseOperationalStatus(freshStatus),
         remarks: editingVehicle.remarks || '',
@@ -459,7 +493,6 @@ export function VehicleFormModal({
         current_expiry_date: '',
         office_id: defaultOfficeId,
         department_id: defaultDeptId,
-        division_id: '',
         caretaker_personnel_id: null,
         status_code: 'NORMAL',
         remarks: '',
@@ -528,11 +561,6 @@ export function VehicleFormModal({
     }
     return lv3;
   }, [orgUnits, watchedOfficeId, scopedDeptId]);
-
-  const divisions = useMemo(() => {
-    if (!watchedDeptId) return [];
-    return orgUnits.filter((u) => u.level_no === 4 && u.parent_id === watchedDeptId);
-  }, [orgUnits, watchedDeptId]);
 
   // Caretaker requirement: require Lv3 (ส่วน/ฝ่าย) unless selected Lv2 office has 0 Lv3 children
   const officeHasNoDepts = Boolean(watchedOfficeId && !loadingOrgUnits && departments.length === 0);
@@ -773,6 +801,7 @@ export function VehicleFormModal({
 
     // Tab 1: Category-specific primary validations
     let normalizedPlate = '';
+    let normalizedProvince = '';
     let normalizedBrand = '';
     let normalizedModel = '';
 
@@ -800,10 +829,12 @@ export function VehicleFormModal({
       }
       setValue('license_plate', normalizedPlate);
 
-      if (!values.province?.trim()) {
+      normalizedProvince = normalizeSuggestionText(values.province, 'thai');
+      if (!normalizedProvince) {
         failValidation('basic', 'กรุณาระบุจังหวัด', 'province');
         return;
       }
+      setValue('province', normalizedProvince);
 
       const rawBrand = (values.brand || '').trim();
       if (!rawBrand) {
@@ -910,7 +941,7 @@ export function VehicleFormModal({
           ? 'POSITION'
           : 'CENTRAL') as 'POSITION' | 'CENTRAL',
         license_plate: isCar ? normalizedPlate : null,
-        province: isCar ? values.province?.trim() || null : null,
+        province: isCar ? normalizedProvince || null : null,
         vessel_name: isVessel ? values.vessel_name?.trim() || null : null,
         vessel_license_no: isVessel ? values.vessel_license_no?.trim() || null : null,
         asset_name: isOther ? values.asset_name?.trim() || null : null,
@@ -930,7 +961,6 @@ export function VehicleFormModal({
         current_expiry_date: values.current_expiry_date,
         office_id: resolvedOfficeId,
         department_id: values.department_id || null,
-        division_id: values.division_id || null,
         caretaker_personnel_id: useCaretaker ? values.caretaker_personnel_id || null : null,
         status_code: computedStatus,
         is_under_maintenance: isMaint,
@@ -1475,30 +1505,30 @@ export function VehicleFormModal({
 
                 <div>
                   <label className="bma-label">จังหวัด *</label>
-                  <input
-                    {...register('province', {
-                      onChange: () => clearErrors('province'),
-                    })}
-                    list="vehicle-province-options"
-                    placeholder={settings.defaultProvince}
-                    className="bma-input"
+                  <Controller
+                    name="province"
+                    control={control}
+                    render={({ field }) => (
+                      <SuggestionCombobox
+                        value={field.value || ''}
+                        suggestions={provinceSuggestions}
+                        normalizeMode="thai"
+                        ariaLabel="จังหวัด"
+                        placeholder={settings.defaultProvince}
+                        onChange={(val) => {
+                          field.onChange(val);
+                          clearErrors('province');
+                        }}
+                        onBlur={() => {
+                          field.onBlur();
+                          const normalized = normalizeSuggestionText(field.value, 'thai');
+                          if (normalized !== (field.value || '')) {
+                            field.onChange(normalized);
+                          }
+                        }}
+                      />
+                    )}
                   />
-                  <datalist id="vehicle-province-options">
-                    {Array.from(
-                      new Set([
-                        settings.defaultProvince,
-                        'กรุงเทพมหานคร',
-                        'นนทบุรี',
-                        'ปทุมธานี',
-                        'สมุทรปราการ',
-                        ...existingProvinces,
-                      ])
-                    )
-                      .sort()
-                      .map((prov) => (
-                        <option key={prov} value={prov} />
-                      ))}
-                  </datalist>
                   {errors.province && (
                     <p className="text-[11px] text-rose-600 mt-1">{errors.province.message}</p>
                   )}
@@ -1510,11 +1540,16 @@ export function VehicleFormModal({
                     name="brand"
                     control={control}
                     render={({ field }) => (
-                      <input
+                      <SuggestionCombobox
                         value={field.value || ''}
-                        list="vehicle-brand-options"
-                        onChange={(e) => {
-                          const val = e.target.value;
+                        suggestions={brandSuggestions}
+                        uppercase
+                        spellCheck={false}
+                        normalizeMode="english-upper"
+                        enableTypoGuard
+                        ariaLabel="ยี่ห้อ (Brand)"
+                        placeholder="เช่น TOYOTA, ISUZU, HONDA"
+                        onChange={(val) => {
                           field.onChange(val);
                           if (containsThaiText(val)) {
                             setError('brand', {
@@ -1525,29 +1560,27 @@ export function VehicleFormModal({
                             clearErrors('brand');
                           }
                         }}
-                        onBlur={(e) => {
+                        onBlur={() => {
                           field.onBlur();
-                          const val = e.target.value;
+                          const val = field.value || '';
                           if (containsThaiText(val)) {
                             setError('brand', {
                               type: 'manual',
                               message: 'กรุณากรอก ยี่ห้อ เป็นภาษาอังกฤษ',
                             });
-                          } else if (val.trim()) {
-                            field.onChange(normalizeEnglishUpper(val));
-                            clearErrors('brand');
+                          } else {
+                            const normalized = normalizeEnglishUpper(val);
+                            if (normalized !== val) {
+                              field.onChange(normalized);
+                            }
+                            if (normalized) {
+                              clearErrors('brand');
+                            }
                           }
                         }}
-                        placeholder="เช่น TOYOTA, ISUZU, HONDA"
-                        className="bma-input uppercase"
                       />
                     )}
                   />
-                  <datalist id="vehicle-brand-options">
-                    {existingBrands.map((b) => (
-                      <option key={b} value={b} />
-                    ))}
-                  </datalist>
                   {errors.brand && (
                     <p className="text-[11px] text-rose-600 mt-1">{errors.brand.message}</p>
                   )}
@@ -1559,11 +1592,16 @@ export function VehicleFormModal({
                     name="model"
                     control={control}
                     render={({ field }) => (
-                      <input
+                      <SuggestionCombobox
                         value={field.value || ''}
-                        list="vehicle-model-options"
-                        onChange={(e) => {
-                          const val = e.target.value;
+                        suggestions={modelSuggestions}
+                        uppercase
+                        spellCheck={false}
+                        normalizeMode="english-upper"
+                        enableTypoGuard
+                        ariaLabel="รุ่น (Model)"
+                        placeholder="เช่น HILUX REVO, WAVE 125I"
+                        onChange={(val) => {
                           field.onChange(val);
                           if (containsThaiText(val)) {
                             setError('model', {
@@ -1574,29 +1612,27 @@ export function VehicleFormModal({
                             clearErrors('model');
                           }
                         }}
-                        onBlur={(e) => {
+                        onBlur={() => {
                           field.onBlur();
-                          const val = e.target.value;
+                          const val = field.value || '';
                           if (containsThaiText(val)) {
                             setError('model', {
                               type: 'manual',
                               message: 'กรุณากรอก รุ่น เป็นภาษาอังกฤษ',
                             });
-                          } else if (val.trim()) {
-                            field.onChange(normalizeEnglishUpper(val));
-                            clearErrors('model');
+                          } else {
+                            const normalized = normalizeEnglishUpper(val);
+                            if (normalized !== val) {
+                              field.onChange(normalized);
+                            }
+                            if (normalized) {
+                              clearErrors('model');
+                            }
                           }
                         }}
-                        placeholder="เช่น HILUX REVO, WAVE 125I"
-                        className="bma-input uppercase"
                       />
                     )}
                   />
-                  <datalist id="vehicle-model-options">
-                    {existingModels.map((m) => (
-                      <option key={m} value={m} />
-                    ))}
-                  </datalist>
                   {errors.model && (
                     <p className="text-[11px] text-rose-600 mt-1">{errors.model.message}</p>
                   )}
@@ -2190,7 +2226,7 @@ export function VehicleFormModal({
               {loadingOrgUnits && <span className="text-[11px] text-slate-400">กำลังโหลดโครงสร้างหน่วยงาน...</span>}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div>
                 <label className="bma-label">
                   สำนักงาน / กอง (Lv2)
@@ -2210,7 +2246,6 @@ export function VehicleFormModal({
                         onChange={(e) => {
                           field.onChange(e.target.value);
                           setValue('department_id', '');
-                          setValue('division_id', '');
                           setValue('caretaker_personnel_id', null);
                         }}
                         className="bma-input"
@@ -2259,7 +2294,6 @@ export function VehicleFormModal({
                               setValue('office_id', deptNode.parent_id);
                             }
                           }
-                          setValue('division_id', '');
                           setValue('caretaker_personnel_id', null);
                         }}
                         className="bma-input"
@@ -2275,41 +2309,6 @@ export function VehicleFormModal({
                         {departments.map((d) => (
                           <option key={d.id} value={d.id}>
                             {d.name_th}
-                          </option>
-                        ))}
-                      </select>
-                    );
-                  }}
-                />
-              </div>
-
-              <div>
-                <label className="bma-label">กลุ่มงาน (Lv4 - ถ้ามี)</label>
-                <Controller
-                  name="division_id"
-                  control={control}
-                  render={({ field }) => {
-                    const val = field.value || '';
-                    const missingSelected = Boolean(val && !divisions.some((div) => div.id === val));
-                    return (
-                      <select
-                        aria-label="กลุ่มงาน (Lv4 - ถ้ามี)"
-                        value={val}
-                        onChange={(e) => field.onChange(e.target.value)}
-                        className="bma-input"
-                        disabled={divisions.length === 0 && !missingSelected}
-                      >
-                        <option value="">-- ไม่ระบุ --</option>
-                        {missingSelected && (
-                          <option value={val}>
-                            {editingVehicle?.division_id === val
-                              ? editingVehicle.division_name || val
-                              : val}
-                          </option>
-                        )}
-                        {divisions.map((div) => (
-                          <option key={div.id} value={div.id}>
-                            {div.name_th}
                           </option>
                         ))}
                       </select>

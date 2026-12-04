@@ -31,7 +31,7 @@ describe('Vehicle App v3.0 Overhaul — OrgHierarchyFilter & StatusTagChips Cont
     vi.restoreAllMocks();
   });
 
-  it('OrgHierarchyFilter locks Lv2 for scoped Office Admin and isolates Lv4 divisions strictly within that office', () => {
+  it('OrgHierarchyFilter locks Lv2 for scoped Office Admin and isolates Lv3 departments strictly within that office (no Lv4)', () => {
     const prevAuth = useAuthStore.getState();
     useAuthStore.setState({
       user: { id: 'u-adm', role: 'USER', admin_scope: null },
@@ -58,22 +58,26 @@ describe('Vehicle App v3.0 Overhaul — OrgHierarchyFilter & StatusTagChips Cont
         root.render(
           React.createElement(OrgHierarchyFilter, {
             orgUnits,
-            value: { officeId: 'off-1', departmentId: '', divisionId: '' },
+            value: { officeId: 'off-1', departmentId: '' },
             onChange,
           })
         );
       });
 
       const selects = Array.from(container.querySelectorAll('select')) as HTMLSelectElement[];
-      expect(selects.length).toBe(3);
+      expect(selects.length).toBe(2);
       // Lv2 Office select is locked
       expect(selects[0].disabled).toBe(true);
-      // Lv4 Division select MUST contain งาน ก-1 and MUST NOT leak งาน ข-1 from สำนักงาน ข.
-      const divOptionsText = Array.from(selects[2].options).map((o) => o.textContent || '');
-      expect(divOptionsText.some((t) => t.includes('งาน ก-1'))).toBe(true);
-      expect(divOptionsText.some((t) => t.includes('งาน ข-1'))).toBe(false);
+      // Lv3 Department select is unlocked and MUST contain ฝ่าย 1 (ก) and MUST NOT leak ฝ่าย 2 (ข) from สำนักงาน ข.
+      expect(selects[1].disabled).toBe(false);
+      const deptOptionsText = Array.from(selects[1].options).map((o) => o.textContent || '');
+      expect(deptOptionsText.some((t) => t.includes('ฝ่าย 1 (ก)'))).toBe(true);
+      expect(deptOptionsText.some((t) => t.includes('ฝ่าย 2 (ข)'))).toBe(false);
+      expect(deptOptionsText.some((t) => t.includes('งาน ก-1'))).toBe(false);
     } finally {
-      useAuthStore.setState({ user: prevAuth.user, appPermission: prevAuth.appPermission });
+      act(() => {
+        useAuthStore.setState({ user: prevAuth.user, appPermission: prevAuth.appPermission });
+      });
     }
   });
 

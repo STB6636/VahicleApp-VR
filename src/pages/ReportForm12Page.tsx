@@ -121,7 +121,6 @@ export function ReportForm12Page() {
         v.model,
         v.vehicle_type_name,
         v.department_name,
-        v.division_name,
         v.office_name,
         v.remarks,
       ]

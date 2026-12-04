@@ -9,7 +9,7 @@ import type { PortalOrgUnitRow } from '@/types/vehicle.types';
 export interface OrgFilterState {
   officeId: string;
   departmentId: string;
-  divisionId: string;
+  divisionId?: string;
 }
 
 export interface OrgHierarchyFilterProps {
@@ -26,10 +26,10 @@ function compareOrgUnits(a: PortalOrgUnitRow, b: PortalOrgUnitRow): number {
 }
 
 /**
- * 3-Level Cascading Org Hierarchy Filter (Lv2 สำนักงาน/กอง -> Lv3 ส่วน/ฝ่าย -> Lv4 กลุ่มงาน)
- * - SUPERADMIN / APP_ADMIN: all 3 levels unlocked
- * - ADMIN Lv2 (สำนักงาน/กอง): locks Lv2, unlocks Lv3-4
- * - ADMIN Lv3 (ส่วน/ฝ่าย): locks Lv2-3, unlocks Lv4 (กลุ่มงาน)
+ * 2-Level Cascading Org Hierarchy Filter (Lv2 สำนักงาน/กอง -> Lv3 ส่วน/ฝ่าย)
+ * - SUPERADMIN / APP_ADMIN: both levels unlocked
+ * - ADMIN Lv2 (สำนักงาน/กอง): locks Lv2, unlocks Lv3
+ * - ADMIN Lv3 (ส่วน/ฝ่าย): locks Lv2-3
  */
 export function OrgHierarchyFilter({
   orgUnits,
@@ -62,20 +62,6 @@ export function OrgHierarchyFilter({
       ),
     [activeUnits, value.officeId]
   );
-  const departmentIdSet = useMemo(
-    () => new Set(departments.map((d) => d.id)),
-    [departments]
-  );
-  const divisions = useMemo(
-    () =>
-      activeUnits.filter((u) => {
-        if (u.level_no !== 4) return false;
-        if (value.departmentId) return u.parent_id === value.departmentId;
-        if (value.officeId) return Boolean(u.parent_id && departmentIdSet.has(u.parent_id));
-        return true;
-      }),
-    [activeUnits, value.departmentId, value.officeId, departmentIdSet]
-  );
 
   // Enforce scoped Admin lock on mount / scope or orgUnits load
   useEffect(() => {
@@ -88,6 +74,12 @@ export function OrgHierarchyFilter({
           departmentId: '',
           divisionId: '',
         });
+      } else if (value.divisionId) {
+        onChange({
+          officeId: value.officeId,
+          departmentId: value.departmentId,
+          divisionId: '',
+        });
       }
     } else if (isDepartmentAdmin) {
       const dept = byId.get(adminScope.org_unit_id);
@@ -95,12 +87,13 @@ export function OrgHierarchyFilter({
         dept?.parent_id || adminScope.parent_office_id || value.officeId || '';
       if (
         value.departmentId !== adminScope.org_unit_id ||
-        (resolvedOfficeId && value.officeId !== resolvedOfficeId)
+        (resolvedOfficeId && value.officeId !== resolvedOfficeId) ||
+        value.divisionId
       ) {
         onChange({
           officeId: resolvedOfficeId,
           departmentId: adminScope.org_unit_id,
-          divisionId: value.divisionId,
+          divisionId: '',
         });
       }
     }
@@ -124,7 +117,7 @@ export function OrgHierarchyFilter({
     Boolean(value.departmentId) && !departments.some((d) => d.id === value.departmentId);
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div>
         <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
           สำนักงาน/กอง (Lv2)
@@ -198,31 +191,6 @@ export function OrgHierarchyFilter({
           {departments.map((d) => (
             <option key={d.id} value={d.id}>
               {d.name_th}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div>
-        <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-          กลุ่มงาน (Lv4)
-        </label>
-        <select
-          aria-label="กลุ่มงาน (Lv4)"
-          value={value.divisionId}
-          disabled={disabled}
-          onChange={(e) =>
-            onChange({
-              ...value,
-              divisionId: e.target.value,
-            })
-          }
-          className="bma-input text-xs font-semibold"
-        >
-          <option value="">ทุกกลุ่มงาน</option>
-          {divisions.map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.name_th}
             </option>
           ))}
         </select>
